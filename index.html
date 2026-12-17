@@ -742,7 +742,7 @@
       };
     }
 
-    function loadStore() {
+/*     function loadStore() {
       try {
         const raw = localStorage.getItem('tripsplit2');
         if (raw) {
@@ -758,6 +758,28 @@
       const demo = createDemoPayload();
       try { localStorage.setItem('tripsplit2', JSON.stringify(demo)); } catch (e) {}
       return demo;
+    } */
+
+    function loadStore() {
+      try {
+        const raw = localStorage.getItem('tripsplit2');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.trips)) {
+            if (!parsed.cur && parsed.trips.length > 0) {
+              parsed.cur = parsed.trips[0].id;
+            }
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return {
+        theme: 'light',
+        cur: null,
+        cats: DEFAULT_CATS.map(c => [...c]),
+        people: [],
+        trips: []
+      };
     }
 
     function save() {
@@ -879,11 +901,39 @@
 
     // ==================== RENDER ORCHESTRATOR ====================
     function renderAll() {
-      if (!T()) {
+      /* if (!T()) {
         S = createDemoPayload();
         save();
-      }
+      } */
+
       const trip = T();
+      if (!trip) {
+        document.getElementById('tripPillsBar').innerHTML = '';
+        document.getElementById('heroTripName').textContent = 'No Trip Yet';
+        document.getElementById('heroLocation').textContent = 'Ready to start';
+        document.getElementById('heroDates').textContent = 'Tap + New Trip above';
+        document.getElementById('heroDurationPill').textContent = '0 Days';
+        document.getElementById('statTotalSpent').textContent = '₹0';
+        document.getElementById('expenseCountLabel').textContent = '0 bills';
+        document.getElementById('statPerPerson').textContent = '₹0';
+        document.getElementById('statDailyAvg').textContent = '₹0';
+        document.getElementById('statBudgetLeft').textContent = '₹0';
+        document.getElementById('budgetRatioText').textContent = '₹0 / ₹0 (0%)';
+        document.getElementById('budgetProgressBar').style.width = '0%';
+        document.getElementById('crewListContainer').innerHTML = `
+          <div class="text-xs text-[var(--lilac-ash)] py-2">No travelers added yet.</div>`;
+        document.getElementById('overviewCategoryGrid').innerHTML = '';
+        document.getElementById('overviewRecentExpensesList').innerHTML = `
+          <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-dashed border-[var(--almond-silk)] dark:border-[#2D3047] p-6 text-center space-y-3">
+            <p class="text-sm font-semibold">Your workspace is empty</p>
+            <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Create your first trip and add travelers to start splitting bills.</p>
+            <button onclick="openTripFormModal(false)" class="px-4 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">+ Create First Trip</button>
+          </div>`;
+        renderSettingsTab();
+        return;
+      }
+
+      /* const trip = T(); */
       const dur = calcTripDuration(trip.startDate, trip.endDate, trip.days);
 
       // Horizontal Multi-Trip Switcher Pills
