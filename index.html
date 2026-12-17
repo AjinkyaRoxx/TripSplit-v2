@@ -1,0 +1,3026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="TripSplit" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="apple-touch-icon.png" />
+  <meta name="theme-color" content="#f2e9e4" />
+  <title>TripSplit — Travel Expense & Group Settlement</title>
+  <script>
+    // Safe initialization for both Google Apps Script Web App and standalone browser/PWA environments
+    (function() {
+      var rawUrl = "<?!= typeof url !== 'undefined' ? url : '' ?>";
+      var rawKey = "<?!= typeof key !== 'undefined' ? key : '' ?>";
+      var validUrl = rawUrl && rawUrl.indexOf('<?') === -1 ? rawUrl : '';
+      var validKey = rawKey && rawKey.indexOf('<?') === -1 ? rawKey : '';
+      window.SHEET = { url: validUrl, key: validKey };
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --space-indigo: #22223bff;
+      --dusty-grape: #4a4e69ff;
+      --lilac-ash: #9a8c98ff;
+      --almond-silk: #c9ada7ff;
+      --parchment: #f2e9e4ff;
+    }
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      font-feature-settings: "tnum" 1, "cv02" 1, "cv03" 1;
+      -webkit-font-smoothing: antialiased;
+    }
+    .pt-safe { padding-top: max(0.85rem, env(safe-area-inset-top)); }
+    .pb-safe { padding-bottom: max(0.85rem, env(safe-area-inset-bottom)); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Whisper-quiet architectural dot pattern */
+    .subtle-grid {
+      background-image: radial-gradient(var(--space-indigo) 0.75px, transparent 0.75px);
+      background-size: 16px 16px;
+    }
+    .dark .subtle-grid {
+      background-image: radial-gradient(#f2e9e4 0.75px, transparent 0.75px);
+    }
+    /* Clean native date picker styling across iOS Safari, Chrome, and Dark Mode */
+    input[type="date"] {
+      -webkit-appearance: none;
+      appearance: none;
+      min-width: 0;
+      display: block;
+    }
+    .dark input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.9) brightness(1.1);
+      cursor: pointer;
+    }
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      cursor: pointer;
+      opacity: 0.75;
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-in { animation: fadeSlide 0.2s ease-out forwards; }
+  </style>
+</head>
+<body class="min-h-screen flex justify-center bg-[#e8dcd6] dark:bg-[#0B0C14] text-[var(--space-indigo)] dark:text-[#F4F1EE] transition-colors">
+
+  <!-- Executive Minimalist Mobile-First Shell -->
+  <div id="appShell" class="w-full max-w-md bg-[var(--parchment)] dark:bg-[#12131F] min-h-screen relative border-x border-[var(--almond-silk)]/70 dark:border-[#26283B] flex flex-col overflow-hidden">
+
+    <!-- ==================== TAB 1: TRIP OVERVIEW ==================== -->
+    <main id="view-trip" class="flex-1 overflow-y-auto pb-28 animate-in">
+      <!-- Top Header with Multi-Trip Switcher Pills & Prominent + New Trip Button -->
+      <header class="pt-safe px-5 pb-3 bg-[var(--parchment)]/95 dark:bg-[#12131F]/95 backdrop-blur-md sticky top-0 z-20 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B] space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-[var(--space-indigo)] dark:bg-[var(--almond-silk)] shrink-0"></span>
+            <span class="text-sm font-bold tracking-tight text-[var(--space-indigo)] dark:text-white truncate">TripSplit</span>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              onclick="openTripFormModal(false)"
+              class="px-3 py-1.5 rounded-full bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold hover:bg-[var(--dusty-grape)] active:scale-95 transition"
+            >
+              + New Trip
+            </button>
+            <button
+              onclick="openShareExportModal()"
+              title="Export PDF, Image, CSV or Text"
+              class="p-2 rounded-full bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[var(--dusty-grape)] dark:text-[var(--almond-silk)] hover:bg-white transition"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+            </button>
+            <button
+              onclick="openTripFormModal(true)"
+              title="Edit Trip Settings"
+              class="p-2 rounded-full bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[var(--dusty-grape)] dark:text-[var(--almond-silk)] hover:bg-white transition"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Horizontal Multi-Trip Switcher Pills -->
+        <div id="tripPillsBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+      </header>
+
+      <!-- Executive Trip Summary Card -->
+      <section class="px-5 pt-4">
+        <div class="relative bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-5 overflow-hidden shadow-xs">
+          <div class="absolute inset-0 subtle-grid opacity-[0.045] pointer-events-none"></div>
+
+          <div class="relative z-10">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] font-medium">
+                  <span id="heroLocation" class="truncate max-w-[140px]">Destination</span>
+                  <span>·</span>
+                  <span id="heroDates" class="shrink-0">18/Dec/26 – 23/Dec/26</span>
+                  <span id="heroDurationPill" class="px-1.5 py-0.5 rounded bg-[var(--parchment)] dark:bg-[#26283B] text-[10px] font-semibold text-[var(--space-indigo)] dark:text-[#F4F1EE] border border-[var(--almond-silk)]/50 dark:border-transparent shrink-0">6 Days</span>
+                </div>
+                <h1 id="heroTripName" class="text-xl font-bold tracking-tight mt-1 truncate text-[var(--space-indigo)] dark:text-white">
+                  My Trip
+                </h1>
+              </div>
+              <span id="heroCurrencyBadge" class="px-2.5 py-1 rounded-lg bg-[var(--almond-silk)]/35 dark:bg-[#26283B] text-[var(--space-indigo)] dark:text-[var(--almond-silk)] text-[11px] font-semibold tracking-wide uppercase shrink-0">
+                ₹ INR
+              </span>
+            </div>
+
+            <!-- Total Spent Display -->
+            <div class="mt-4 pt-4 border-t border-[var(--almond-silk)]/40 dark:border-[#26283B]">
+              <p class="text-[11px] font-medium uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Total Trip Spend</p>
+              <div class="flex items-baseline justify-between mt-1">
+                <p id="statTotalSpent" class="text-3xl font-bold tracking-tight text-[var(--space-indigo)] dark:text-white">₹0</p>
+                <span id="expenseCountLabel" class="text-xs font-medium text-[var(--lilac-ash)]">0 bills</span>
+              </div>
+            </div>
+
+            <!-- 3 Structured Metric Columns -->
+            <div class="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-[var(--almond-silk)]/40 dark:border-[#26283B]">
+              <div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Per Person</p>
+                <p id="statPerPerson" class="text-sm font-semibold mt-0.5">₹0</p>
+              </div>
+              <div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Daily Avg</p>
+                <p id="statDailyAvg" class="text-sm font-semibold mt-0.5">₹0</p>
+              </div>
+              <div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Budget Left</p>
+                <p id="statBudgetLeft" class="text-sm font-semibold text-[#15803D] dark:text-emerald-400 mt-0.5">₹0</p>
+              </div>
+            </div>
+
+            <!-- Thin Budget Utilization Bar -->
+            <div class="mt-4">
+              <div class="flex items-center justify-between text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1.5">
+                <span>Budget Utilization</span>
+                <span id="budgetRatioText" class="font-medium text-[var(--space-indigo)] dark:text-[#F4F1EE]">₹0 / ₹40,000</span>
+              </div>
+              <div class="w-full h-1.5 bg-[var(--parchment)] dark:bg-[#26283B] rounded-full overflow-hidden">
+                <div id="budgetProgressBar" class="h-full bg-[var(--dusty-grape)] dark:bg-[var(--almond-silk)] rounded-full transition-all duration-500" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <!-- 1-Tap Quick Export Actions -->
+            <div class="grid grid-cols-3 gap-2 mt-4 pt-3.5 border-t border-[var(--almond-silk)]/40 dark:border-[#26283B]">
+              <button onclick="quickSharePDF()" class="py-2 px-2 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] border border-[var(--almond-silk)]/60 dark:border-transparent text-[11px] font-semibold text-[var(--space-indigo)] dark:text-[#F4F1EE] hover:bg-[var(--almond-silk)]/30 transition flex items-center justify-center gap-1">
+                <span>📄</span> PDF
+              </button>
+              <button onclick="shareExcel()" class="py-2 px-2 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] border border-[var(--almond-silk)]/60 dark:border-transparent text-[11px] font-semibold text-[var(--space-indigo)] dark:text-[#F4F1EE] hover:bg-[var(--almond-silk)]/30 transition flex items-center justify-center gap-1">
+                <span>📊</span> Excel
+              </button>
+              <button onclick="quickShareImage()" class="py-2 px-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[11px] font-semibold text-[var(--parchment)] dark:text-white hover:bg-[var(--dusty-grape)] transition flex items-center justify-center gap-1">
+                <span>🖼️</span> Image
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Natural-Language Quick Entry Bar -->
+      <section class="px-5 mt-3.5">
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl px-3 py-1.5 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] flex items-center gap-2 focus-within:border-[var(--dusty-grape)] transition">
+          <span class="text-xs text-[var(--dusty-grape)] dark:text-[var(--almond-silk)] font-semibold">⚡</span>
+          <input
+            id="nlQuickInput"
+            type="text"
+            placeholder='Quick add: "Dinner 1200 paid by Ajinkya"'
+            onkeydown="if(event.key==='Enter') handleNLQuickAdd()"
+            class="flex-1 bg-transparent text-xs sm:text-sm font-normal focus:outline-none py-1.5 placeholder:text-[var(--lilac-ash)]"
+          />
+          <button
+            onclick="handleNLQuickAdd()"
+            class="px-3 py-1.5 rounded-lg bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold hover:bg-[var(--dusty-grape)] active:scale-95 transition shrink-0"
+          >
+            Add
+          </button>
+        </div>
+      </section>
+
+      <!-- Compact Travel Crew Strip -->
+      <section class="px-5 mt-5">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Travelers</h2>
+          <button
+            onclick="openTravelerModal()"
+            class="text-xs font-semibold text-[var(--dusty-grape)] dark:text-[var(--almond-silk)] hover:text-[var(--space-indigo)] hover:underline"
+          >
+            + Add Traveler
+          </button>
+        </div>
+        <div id="crewListContainer" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+      </section>
+
+      <!-- Clean Segmented Sub-Tabs (Overview, Expenses, Balances, Insights, Notes) -->
+      <section class="px-5 mt-5">
+        <div class="grid grid-cols-5 gap-1 bg-[var(--almond-silk)]/35 dark:bg-[#1A1C2C] p-1 rounded-xl border border-[var(--almond-silk)]/60 dark:border-[#2D3047] text-[11px] font-semibold">
+          <button onclick="setTripSubTab('overview')" id="sub-overview" class="py-1.5 rounded-lg bg-white dark:bg-[#26283B] text-[var(--space-indigo)] dark:text-white shadow-xs transition">Overview</button>
+          <button onclick="setTripSubTab('expenses')" id="sub-expenses" class="py-1.5 rounded-lg text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] transition">Bills</button>
+          <button onclick="setTripSubTab('balances')" id="sub-balances" class="py-1.5 rounded-lg text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] transition">Balances</button>
+          <button onclick="setTripSubTab('insights')" id="sub-insights" class="py-1.5 rounded-lg text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] transition">Insights</button>
+          <button onclick="setTripSubTab('notes')" id="sub-notes" class="py-1.5 rounded-lg text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] transition">Notes</button>
+        </div>
+      </section>
+
+      <!-- Sub-View 0: Overview (Category Grid + Recent Expenses) -->
+      <section id="trip-sub-overview" class="px-5 mt-4 space-y-5">
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Spending by Category</h3>
+          </div>
+          <div id="overviewCategoryGrid" class="grid grid-cols-2 gap-2"></div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Recent Bills</h3>
+            <button onclick="setTripSubTab('expenses')" class="text-xs font-semibold text-[var(--dusty-grape)] dark:text-[var(--almond-silk)] hover:underline">View All →</button>
+          </div>
+          <div id="overviewRecentExpensesList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- Sub-View A: Full Expenses Ledger -->
+      <section id="trip-sub-expenses" class="hidden px-5 mt-4 space-y-3">
+        <div class="flex gap-2">
+          <input
+            id="expenseSearchInput"
+            type="search"
+            placeholder="Search bills, payer, category..."
+            oninput="state.searchQuery = this.value; renderTripSubContent();"
+            class="flex-1 px-3 py-2 rounded-xl bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-xs placeholder:text-[var(--lilac-ash)] focus:outline-none focus:border-[var(--dusty-grape)]"
+          />
+          <button
+            onclick="openExpenseModal()"
+            class="px-3.5 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold hover:bg-[var(--dusty-grape)] transition shrink-0"
+          >
+            + Bill
+          </button>
+        </div>
+
+        <div id="expenseFilterBar" class="flex gap-1.5 overflow-x-auto no-scrollbar"></div>
+        <div id="tripExpensesList" class="space-y-2"></div>
+
+        <!-- Subtle Export Bar -->
+        <div class="pt-3 border-t border-[var(--almond-silk)]/60 dark:border-[#26283B] flex items-center justify-between gap-2">
+          <span class="text-[11px] font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Export Report</span>
+          <div class="flex gap-1.5 flex-wrap justify-end">
+            <button onclick="shareExcel()" class="px-2.5 py-1.5 rounded-lg bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-[11px] font-semibold hover:opacity-90 transition">Excel</button>
+            <button onclick="quickSharePDF()" class="px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[11px] font-semibold hover:bg-[var(--almond-silk)]/25 transition">PDF</button>
+            <button onclick="quickShareImage()" class="px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[11px] font-semibold hover:bg-[var(--almond-silk)]/25 transition">Image</button>
+            <button onclick="downloadCSV()" class="px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[11px] font-semibold hover:bg-[var(--almond-silk)]/25 transition">CSV</button>
+            <button onclick="copySummaryText()" class="px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[11px] font-semibold hover:bg-[var(--almond-silk)]/25 transition">Text</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sub-View B: Balances & Quick Settle -->
+      <section id="trip-sub-balances" class="hidden px-5 mt-4 space-y-4">
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="openAdvanceModal()" class="py-2.5 px-3 rounded-xl bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-xs font-semibold hover:bg-[var(--almond-silk)]/20 transition">
+            + Advance / Fund
+          </button>
+          <button onclick="openCarryOverModal()" class="py-2.5 px-3 rounded-xl bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-xs font-semibold hover:bg-[var(--almond-silk)]/20 transition">
+            ↻ Carry-Over Debts
+          </button>
+        </div>
+
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-2.5">
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Net Standing</h3>
+          <div id="tripNetBalancesList" class="divide-y divide-[var(--parchment)] dark:divide-[#26283B]"></div>
+        </div>
+
+        <div class="space-y-2">
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Suggested Settlements</h3>
+          <div id="tripSettlementPlanList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- Sub-View C: Insights & Analytics -->
+      <section id="trip-sub-insights" class="hidden px-5 mt-4 space-y-4">
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4">
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-3">Spending by Category</h3>
+          <div id="insightsCategoryBars" class="space-y-3"></div>
+        </div>
+
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Member Comparison</h3>
+            <div class="flex gap-1 bg-[var(--parchment)] dark:bg-[#26283B] p-0.5 rounded-lg text-[11px] font-semibold">
+              <button onclick="state.insightTab='paid'; renderTripSubContent();" id="ins-btn-paid" class="px-2 py-0.5 rounded-md bg-white dark:bg-[#1A1C2C]">Paid</button>
+              <button onclick="state.insightTab='share'; renderTripSubContent();" id="ins-btn-share" class="px-2 py-0.5 rounded-md text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Share</button>
+            </div>
+          </div>
+          <div id="insightsMemberBars" class="space-y-3"></div>
+        </div>
+
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4">
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-3">Daily Spend Trend</h3>
+          <div id="insightsDailyChart"></div>
+        </div>
+      </section>
+
+      <!-- Sub-View D: Shared Trip Notes & Checklist -->
+      <section id="trip-sub-notes" class="hidden px-5 mt-4 space-y-4">
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Pinned Booking & PNR Notes</h3>
+            <span class="text-[10px] text-[var(--lilac-ash)]">Auto-saved</span>
+          </div>
+          <textarea
+            id="tripPinnedNoteInput"
+            rows="3"
+            placeholder="Add flight PNRs, hotel address, check-in codes..."
+            oninput="T().note = this.value; save();"
+            class="w-full p-3 rounded-xl bg-[var(--parchment)]/60 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs leading-relaxed focus:outline-none focus:border-[var(--dusty-grape)]"
+          ></textarea>
+        </div>
+
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3">
+          <h3 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Trip Checklist</h3>
+          <div class="flex gap-2">
+            <input
+              id="newTodoInput"
+              type="text"
+              placeholder="Add packing item or task..."
+              onkeydown="if(event.key==='Enter') addTripTodo()"
+              class="flex-1 px-3 py-2 rounded-xl bg-[var(--parchment)]/60 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs focus:outline-none focus:border-[var(--dusty-grape)]"
+            />
+            <button onclick="addTripTodo()" class="px-3.5 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Add</button>
+          </div>
+          <div id="tripTodoList" class="divide-y divide-[var(--parchment)] dark:divide-[#26283B]"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== TAB 2: ALL TRIPS PORTFOLIO & GLOBAL DEBTS ==================== -->
+    <main id="view-alltrips" class="hidden flex-1 overflow-y-auto pb-28 pt-safe px-5 animate-in">
+      <div class="pt-2 pb-4 flex items-center justify-between border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+        <div>
+          <h1 class="text-lg font-bold tracking-tight">All Trips & Global Debts</h1>
+          <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Cross-trip balances & portfolio overview</p>
+        </div>
+        <button
+          onclick="openTripFormModal(false)"
+          class="px-3.5 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold hover:bg-[var(--dusty-grape)] transition"
+        >
+          + New Trip
+        </button>
+      </div>
+
+      <!-- Executive Portfolio Summary -->
+      <div id="globalKpiBanner" class="mt-4 mb-5"></div>
+
+      <!-- Cross-Trip Pending Debts -->
+      <section class="mb-6">
+        <div class="flex items-center justify-between mb-2.5">
+          <div>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Global Pending Debts</h2>
+            <p class="text-[11px] text-[var(--lilac-ash)]">Net who-owes-whom across all trips</p>
+          </div>
+          <button onclick="copyGlobalDebtsReport()" class="px-2.5 py-1 rounded-lg bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-[11px] font-semibold">
+            Copy Summary
+          </button>
+        </div>
+        <div id="globalDebtsList" class="space-y-2"></div>
+      </section>
+
+      <!-- Trips Portfolio List -->
+      <section class="mb-6">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-2.5">Trips Portfolio</h2>
+        <div id="allTripsPortfolioList" class="space-y-2"></div>
+      </section>
+
+      <!-- Global Category Breakdown -->
+      <section class="mb-6">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-2.5">Global Category Breakdown</h2>
+        <div id="globalCategoryGrid" class="grid grid-cols-2 gap-2"></div>
+      </section>
+
+      <!-- Cross-Trip Activity Feed -->
+      <section class="mb-4">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-2.5">Recent Activity (All Trips)</h2>
+        <div id="globalRecentFeed" class="space-y-2"></div>
+      </section>
+    </main>
+
+    <!-- ==================== TAB 3: SETTLEMENTS HUB ==================== -->
+    <main id="view-settle" class="hidden flex-1 overflow-y-auto pb-28 pt-safe px-5 animate-in">
+      <div class="pt-2 pb-4 flex items-center justify-between border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+        <div>
+          <h1 class="text-lg font-bold tracking-tight">Settle Up</h1>
+          <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Minimum transfers & global debts</p>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="quickSharePDF()" class="px-3 py-1.5 rounded-lg bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-xs font-semibold">PDF</button>
+          <button onclick="quickShareImage()" class="px-3 py-1.5 rounded-lg bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Image</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 mt-4 mb-5">
+        <button onclick="openAdvanceModal()" class="py-2.5 px-3 rounded-xl bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-xs font-semibold">
+          + Add Advance
+        </button>
+        <button onclick="openCarryOverModal()" class="py-2.5 px-3 rounded-xl bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] text-xs font-semibold">
+          ↻ Carry-Over Debts
+        </button>
+      </div>
+
+      <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 mb-5">
+        <h2 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-2">Current Trip Standing</h2>
+        <div id="netBalancesList" class="divide-y divide-[var(--parchment)] dark:divide-[#26283B]"></div>
+      </div>
+
+      <div class="mb-6">
+        <h2 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-2.5">Simplified Transfers (Current Trip)</h2>
+        <div id="settlementPlanList" class="space-y-2"></div>
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">All Trips — Global Debts</h2>
+          <button onclick="switchTab('alltrips')" class="text-xs font-semibold text-[var(--dusty-grape)] dark:text-[var(--almond-silk)] hover:underline">Open Hub →</button>
+        </div>
+        <div id="settleGlobalDebtsContainer" class="space-y-2"></div>
+      </div>
+    </main>
+
+    <!-- ==================== TAB 4: SETTINGS, TRAVELERS & CLOUD SYNC ==================== -->
+    <main id="view-settings" class="hidden flex-1 overflow-y-auto pb-28 pt-safe px-5 animate-in">
+      <div class="pt-2 pb-4 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+        <h1 class="text-lg font-bold tracking-tight">Settings & Sync</h1>
+        <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Theme, travelers, categories & cloud backups</p>
+      </div>
+
+      <div class="space-y-4 mt-4">
+        <!-- Appearance Switcher -->
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-2.5">Appearance</h3>
+          <div class="grid grid-cols-3 gap-1.5 bg-[var(--parchment)] dark:bg-[#12131F] p-1 rounded-xl text-xs font-semibold">
+            <button onclick="setThemeMode('system')" id="th-system" class="py-1.5 rounded-lg transition">Auto</button>
+            <button onclick="setThemeMode('light')" id="th-light" class="py-1.5 rounded-lg transition">Light</button>
+            <button onclick="setThemeMode('dark')" id="th-dark" class="py-1.5 rounded-lg transition">Dark</button>
+          </div>
+        </div>
+
+        <!-- Travelers Directory -->
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Travelers Directory</h3>
+            <button onclick="openTravelerModal()" class="text-xs font-semibold text-[var(--space-indigo)] dark:text-[var(--almond-silk)] hover:underline">+ Add</button>
+          </div>
+          <div id="settingsTravelersList" class="divide-y divide-[var(--parchment)] dark:divide-[#26283B]"></div>
+        </div>
+
+        <!-- Custom Expense Categories -->
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Categories</h3>
+          <div id="settingsCategoriesList" class="flex flex-wrap gap-1.5"></div>
+          <div class="flex gap-2 pt-1">
+            <input id="newCatEmoji" placeholder="🏷️" maxlength="4" class="w-12 text-center px-2 py-2 rounded-xl bg-[var(--parchment)]/60 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+            <input id="newCatName" placeholder="New category" maxlength="18" class="flex-1 px-3 py-2 rounded-xl bg-[var(--parchment)]/60 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+            <button onclick="addCustomCategory()" class="px-3.5 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Add</button>
+          </div>
+        </div>
+
+        <!-- JSON Backup & Restore -->
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Device Backup & Restore</h3>
+          <p id="backupStatusText" class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Stored locally in tripsplit2.</p>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="exportJSONBackup()" class="py-2.5 px-3 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">
+              Export JSON
+            </button>
+            <label class="py-2.5 px-3 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-center text-xs font-semibold cursor-pointer">
+              Restore JSON
+              <input type="file" accept=".json,application/json" hidden onchange="importJSONBackup(this)" />
+            </label>
+          </div>
+        </div>
+
+        <!-- GitHub Private Gist Sync -->
+        <div id="githubSyncCard" class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3"></div>
+
+        <!-- Google Apps Script / Sheets Sync -->
+        <div id="sheetSyncCard" class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3"></div>
+
+        <!-- Demo & Reset -->
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 space-y-3">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Demo & Reset</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="loadDemoTripData()" class="py-2.5 px-3 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">
+              Load Demo Trip
+            </button>
+            <button onclick="confirmWipeAll(this)" class="py-2.5 px-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-[#BE123C] dark:text-rose-400 text-xs font-semibold">
+              Erase All Data
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== MINIMAL BOTTOM NAVIGATION BAR ==================== -->
+    <nav class="fixed bottom-0 w-full max-w-md bg-[var(--parchment)]/95 dark:bg-[#12131F]/95 backdrop-blur-md border-t border-[var(--almond-silk)]/70 dark:border-[#26283B] px-2 pt-2 pb-safe z-40">
+      <div class="grid grid-cols-5 items-center text-center">
+        <button onclick="switchTab('trip')" id="nav-trip" class="nav-btn flex flex-col items-center justify-center py-1 text-[var(--space-indigo)] dark:text-white">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+          </svg>
+          <span class="text-[10px] font-semibold mt-1">Trip</span>
+        </button>
+
+        <button onclick="switchTab('alltrips')" id="nav-alltrips" class="nav-btn flex flex-col items-center justify-center py-1 text-[var(--lilac-ash)]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+          </svg>
+          <span class="text-[10px] font-medium mt-1">All Trips</span>
+        </button>
+
+        <!-- Primary Add Expense Button -->
+        <div class="flex justify-center">
+          <button
+            onclick="openExpenseModal()"
+            aria-label="Add Expense"
+            class="w-11 h-11 rounded-full bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white shadow-sm flex items-center justify-center hover:bg-[var(--dusty-grape)] active:scale-95 transition"
+          >
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+          </button>
+        </div>
+
+        <button onclick="switchTab('settle')" id="nav-settle" class="nav-btn flex flex-col items-center justify-center py-1 text-[var(--lilac-ash)]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+          </svg>
+          <span class="text-[10px] font-medium mt-1">Settle</span>
+        </button>
+
+        <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn flex flex-col items-center justify-center py-1 text-[var(--lilac-ash)]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span class="text-[10px] font-medium mt-1">Settings</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- ==================== UNIVERSAL BOTTOM SHEET MODAL ==================== -->
+    <div id="modalBackdrop" onclick="if(event.target.id==='modalBackdrop') closeModal()" class="hidden fixed inset-0 z-50 bg-[#22223b]/55 backdrop-blur-xs flex items-end sm:items-center justify-center">
+      <div id="modalSheet" class="bg-white dark:bg-[#1A1C2C] w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 pb-safe shadow-xl animate-in max-h-[92vh] overflow-y-auto border border-[var(--almond-silk)]/80 dark:border-[#2D3047]"></div>
+    </div>
+
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div id="toastBanner" class="hidden fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-[var(--space-indigo)] text-[var(--parchment)] px-4 py-2 rounded-full text-xs font-medium shadow-lg flex items-center gap-2 border border-[var(--almond-silk)]/40">
+      <span class="w-1.5 h-1.5 rounded-full bg-[var(--almond-silk)]"></span>
+      <span id="toastText">Saved</span>
+    </div>
+
+  </div>
+
+  <textarea id="clipboardHelper" class="sr-only" aria-hidden="true"></textarea>
+
+  <script>
+    // ==================== CONSTANTS & HELPERS ====================
+    const DEFAULT_CATS = [
+      ['🍽️', 'Food'],
+      ['🏨', 'Stay'],
+      ['🚕', 'Travel'],
+      ['🎟️', 'Activity'],
+      ['🛍️', 'Shopping'],
+      ['✨', 'Other']
+    ];
+
+    const CURS = ['₹', '$', '€', '£', '¥', '฿', 'A$', 'C$', 'CHF', '₩', 'R$', 'AED'];
+    const CC = { '$': 'USD', '€': 'EUR', '£': 'GBP', '₹': 'INR', '¥': 'JPY', '฿': 'THB', 'A$': 'AUD', 'C$': 'CAD', 'CHF': 'CHF', '₩': 'KRW', 'R$': 'BRL', 'AED': 'AED' };
+    const MODES = { eq: 'Equal', sh: 'Shares', pc: 'Percent', ex: 'Exact', it: 'Items' };
+
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const uid = () => Math.random().toString(36).slice(2, 9);
+    const today = () => new Date().toISOString().slice(0, 10);
+
+    // Strict dd/mmm/yy date formatter
+    const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function fmtDate(iso) {
+      if (!iso) return '';
+      const s = String(iso).trim();
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (m) {
+        const yy = m[1].slice(2);
+        const mon = MONTHS_SHORT[Math.max(0, Math.min(11, parseInt(m[2], 10) - 1))] || m[2];
+        return `${m[3]}/${mon}/${yy}`;
+      }
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mon = MONTHS_SHORT[d.getMonth()];
+        const yy = String(d.getFullYear()).slice(2);
+        return `${dd}/${mon}/${yy}`;
+      }
+      return s;
+    }
+
+    // Inclusive trip duration & nights helper from YYYY-MM-DD start/end dates
+    function calcTripDuration(startIso, endIso, fallbackDays) {
+      if (startIso && endIso) {
+        const s = new Date(startIso + 'T00:00:00');
+        const e = new Date(endIso + 'T00:00:00');
+        if (!isNaN(s.getTime()) && !isNaN(e.getTime())) {
+          const days = Math.max(1, Math.round((e - s) / 86400000) + 1);
+          const nights = Math.max(0, days - 1);
+          return { days, nights, label: `${days} ${days === 1 ? 'Day' : 'Days'} · ${nights} ${nights === 1 ? 'Night' : 'Nights'}` };
+        }
+      }
+      const d = Math.max(1, parseInt(fallbackDays, 10) || 1);
+      const n = Math.max(0, d - 1);
+      return { days: d, nights: n, label: `${d} ${d === 1 ? 'Day' : 'Days'} · ${n} ${n === 1 ? 'Night' : 'Nights'}` };
+    }
+
+    function fmtTripRange(tr) {
+      if (!tr) return '';
+      if (tr.startDate && tr.endDate) {
+        return tr.startDate === tr.endDate
+          ? fmtDate(tr.startDate)
+          : `${fmtDate(tr.startDate)} – ${fmtDate(tr.endDate)}`;
+      }
+      return tr.dates || '2026';
+    }
+
+    // ==================== STATE INITIALIZATION (tripsplit2 compatible) ====================
+    let S = loadStore();
+    S.cats = S.cats || DEFAULT_CATS.map(c => [...c]);
+
+    const state = {
+      activeTab: 'trip',
+      tripSubTab: 'overview',
+      expenseFilter: 'All',
+      searchQuery: '',
+      insightTab: 'paid'
+    };
+
+    let D = null;   // Active Expense Draft
+    let EID = null; // Active Editing Expense ID
+    let TD = null;  // Active Trip Draft
+    let OK = true;  // Split validation status
+    let SL = [];    // Computed simplified settlements
+    let CO = [];    // Carry-over candidates
+    let CS = 'off'; // Cloud sync status
+    let CT = 0;     // Cloud sync timestamp
+
+    function createDemoPayload() {
+      const m1 = 'm_aarav', m2 = 'm_ananya', m3 = 'm_kabir', m4 = 'm_meera';
+      const tid = 'trip_demo_goa';
+      return {
+        theme: 'light',
+        cur: tid,
+        cats: DEFAULT_CATS.map(c => [...c]),
+        people: [
+          { id: m1, name: 'Aarav', upi: 'aarav@okicici' },
+          { id: m2, name: 'Ananya', upi: 'ananya@okaxis' },
+          { id: m3, name: 'Kabir', upi: 'kabir@ybl' },
+          { id: m4, name: 'Meera', upi: 'meera@oksbi' }
+        ],
+        trips: [{
+          id: tid,
+          name: 'Coastal Escape 2026',
+          location: 'Goa & Gokarna',
+          startDate: '2026-12-18',
+          endDate: '2026-12-23',
+          dates: '18/Dec/26 – 23/Dec/26',
+          emoji: '🌴',
+          cur: '₹',
+          budget: 45000,
+          days: 6,
+          note: 'Check-in: 2:00 PM • Villa Host: +91 98200 11223',
+          todos: [
+            { id: 'td1', text: 'Confirm scooter rental deposit', done: true },
+            { id: 'td2', text: 'Download offline coastal maps', done: false }
+          ],
+          members: [m1, m2, m3, m4],
+          exp: [
+            { id: 'e1', title: 'Beachfront Villa Stay (2 Nights)', amt: 16000, oamt: 16000, ocur: '₹', rate: 1, cat: 'Stay', paid: m1, date: '2026-12-18', mode: 'eq', parts: { [m1]: 1, [m2]: 1, [m3]: 1, [m4]: 1 } },
+            { id: 'e2', title: 'Sunset Seafood Dinner', amt: 4200, oamt: 4200, ocur: '₹', rate: 1, cat: 'Food', paid: m2, date: '2026-12-18', mode: 'eq', parts: { [m1]: 1, [m2]: 1, [m3]: 1, [m4]: 1 } },
+            { id: 'e3', title: 'Scooter Rentals & Fuel', amt: 2400, oamt: 2400, ocur: '₹', rate: 1, cat: 'Travel', paid: m3, date: '2026-12-19', mode: 'eq', parts: { [m1]: 1, [m2]: 1, [m3]: 1, [m4]: 1 } },
+            { id: 'e4', title: 'Kayaking & Boat Tour', amt: 3600, oamt: 3600, ocur: '₹', rate: 1, cat: 'Activity', paid: m4, date: '2026-12-19', mode: 'eq', parts: { [m1]: 1, [m2]: 1, [m3]: 1, [m4]: 1 } }
+          ]
+        }]
+      };
+    }
+
+    function loadStore() {
+      try {
+        const raw = localStorage.getItem('tripsplit2');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.trips) && parsed.trips.length > 0) {
+            if (!parsed.cur || !parsed.trips.find(t => t.id === parsed.cur)) {
+              parsed.cur = parsed.trips[0].id;
+            }
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      const demo = createDemoPayload();
+      try { localStorage.setItem('tripsplit2', JSON.stringify(demo)); } catch (e) {}
+      return demo;
+    }
+
+    function save() {
+      S.ts = Date.now();
+      push();
+      try {
+        localStorage.setItem('tripsplit2', JSON.stringify(S));
+      } catch (e) {
+        toast('Could not save locally');
+      }
+    }
+
+    const T = () => S.trips.find(t => t.id === S.cur) || S.trips[0];
+    const P = id => S.people.find(p => p.id === id) || { id, name: 'Traveler', upi: '' };
+    const catIcon = c => {
+      const found = S.cats.find(k => k[1] === c || k[0] === c);
+      return found ? found[0] : '✨';
+    };
+    const money = (n, c) => {
+      const cur = c || (T() && T().cur) || '₹';
+      const val = Math.abs(Number(n) || 0);
+      const formatted = val % 1 === 0 ? val.toLocaleString() : val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return (n < -0.005 ? '-' : '') + cur + formatted;
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toastBanner');
+      document.getElementById('toastText').textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    function applyTheme() {
+      const root = document.documentElement;
+      const mode = S.theme || 'light';
+      const isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      root.classList.toggle('dark', isDark);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) metaTheme.setAttribute('content', isDark ? '#12131F' : '#f2e9e4');
+      ['system', 'light', 'dark'].forEach(k => {
+        const btn = document.getElementById(`th-${k}`);
+        if (btn) {
+          btn.className = `py-1.5 rounded-lg transition ${mode === k ? 'bg-white dark:bg-[#1A1C2C] shadow-xs text-[var(--space-indigo)] dark:text-white' : 'text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]'}`;
+        }
+      });
+    }
+
+    function setThemeMode(m) {
+      S.theme = m;
+      save();
+      applyTheme();
+    }
+
+    // ==================== CORE SPLITTING & SETTLEMENT ENGINE ====================
+    function itShares(e) {
+      const o = {}, it = e.items || [], tot = +(e.oamt ?? e.amt) || 0, r = e.rate || 1;
+      let sum = 0;
+      it.forEach(i => {
+        const w = i.who || [], p = +i.p || 0;
+        sum += p;
+        w.forEach(k => o[k] = (o[k] || 0) + p / (w.length || 1));
+      });
+      const ex = Math.max(0, tot - sum);
+      for (const k in o) o[k] = (o[k] + (sum ? ex * o[k] / sum : 0)) * r;
+      return o;
+    }
+
+    function shares(e) {
+      if (e.mode === 'it') return itShares(e);
+      const o = {}, ks = Object.keys(e.parts || {}).filter(k => e.parts[k] > 0), a = e.amt;
+      if (e.mode === 'ex') ks.forEach(k => o[k] = +e.parts[k] * (e.rate || 1));
+      else if (e.mode === 'pc') ks.forEach(k => o[k] = a * e.parts[k] / 100);
+      else {
+        const t = ks.reduce((s, k) => s + +e.parts[k], 0);
+        ks.forEach(k => o[k] = t ? a * e.parts[k] / t : 0);
+      }
+      return o;
+    }
+
+    function balances(t) {
+      const n = {};
+      t.members.forEach(i => n[i] = 0);
+      t.exp.forEach(e => {
+        const s = shares(e);
+        if (e.payers) {
+          for (const k in e.payers) n[k] = (n[k] || 0) + e.payers[k] * (e.rate || 1);
+        } else {
+          n[e.paid] = (n[e.paid] || 0) + e.amt;
+        }
+        for (const k in s) n[k] = (n[k] || 0) - s[k];
+      });
+      return n;
+    }
+
+    function settle(t) {
+      const n = balances(t), d = [], c = [];
+      for (const k in n) {
+        const v = Math.round(n[k] * 100) / 100;
+        if (v < -0.009) d.push([k, -v]);
+        else if (v > 0.009) c.push([k, v]);
+      }
+      d.sort((a, b) => b[1] - a[1]);
+      c.sort((a, b) => b[1] - a[1]);
+      const o = [];
+      let i = 0, j = 0;
+      while (i < d.length && j < c.length) {
+        const m = Math.min(d[i][1], c[j][1]);
+        o.push([d[i][0], c[j][0], Math.round(m * 100) / 100]);
+        d[i][1] -= m;
+        c[j][1] -= m;
+        if (d[i][1] < 0.01) i++;
+        if (c[j][1] < 0.01) j++;
+      }
+      return o;
+    }
+
+    const spent = t => t.exp.filter(e => !e.pay).reduce((s, e) => s + e.amt, 0);
+
+    // ==================== RENDER ORCHESTRATOR ====================
+    function renderAll() {
+      if (!T()) {
+        S = createDemoPayload();
+        save();
+      }
+      const trip = T();
+      const dur = calcTripDuration(trip.startDate, trip.endDate, trip.days);
+
+      // Horizontal Multi-Trip Switcher Pills
+      document.getElementById('tripPillsBar').innerHTML = S.trips.map(tr => {
+        const active = tr.id === S.cur;
+        return `
+          <button
+            onclick="S.cur='${tr.id}'; save(); renderAll();"
+            class="px-3 py-1 rounded-full text-xs font-semibold shrink-0 border transition ${
+              active
+                ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white border-[var(--space-indigo)] dark:border-[var(--dusty-grape)]'
+                : 'bg-white/95 dark:bg-[#1A1C2C] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] border-[var(--almond-silk)]/80 dark:border-[#2D3047] hover:border-[var(--dusty-grape)]'
+            }"
+          >
+            ${esc(tr.name)}
+          </button>
+        `;
+      }).join('');
+
+      // Executive Summary Card
+      document.getElementById('heroTripName').textContent = trip.name;
+      document.getElementById('heroLocation').textContent = trip.location || 'Group Trip';
+      document.getElementById('heroDates').textContent = fmtTripRange(trip);
+      document.getElementById('heroDurationPill').textContent = `${dur.days} ${dur.days === 1 ? 'Day' : 'Days'}`;
+      document.getElementById('heroCurrencyBadge').textContent = `${trip.cur} ${CC[trip.cur] || 'BASE'}`;
+
+      const total = spent(trip);
+      const nonPay = trip.exp.filter(e => !e.pay);
+      const memberCount = Math.max(1, trip.members.length);
+      const perPerson = total / memberCount;
+      const daysCount = Math.max(1, dur.days);
+      const dailyAvg = total / daysCount;
+      const budget = Math.max(1, Number(trip.budget) || 40000);
+      const budgetLeft = budget - total;
+
+      document.getElementById('statTotalSpent').textContent = money(total, trip.cur);
+      document.getElementById('expenseCountLabel').textContent = `${nonPay.length} bills`;
+      document.getElementById('statPerPerson').textContent = money(perPerson, trip.cur);
+      document.getElementById('statDailyAvg').textContent = money(dailyAvg, trip.cur);
+
+      const leftEl = document.getElementById('statBudgetLeft');
+      leftEl.textContent = budgetLeft >= 0 ? money(budgetLeft, trip.cur) : `-${money(Math.abs(budgetLeft), trip.cur)}`;
+      leftEl.className = `text-sm font-semibold mt-0.5 ${budgetLeft >= 0 ? 'text-[#15803D] dark:text-emerald-400' : 'text-[#BE123C] dark:text-rose-400'}`;
+
+      const pct = Math.min(100, Math.round((total / budget) * 100));
+      document.getElementById('budgetRatioText').textContent = `${money(total, trip.cur)} / ${money(budget, trip.cur)} (${pct}%)`;
+      const bar = document.getElementById('budgetProgressBar');
+      bar.style.width = `${pct}%`;
+      bar.className = `h-full rounded-full transition-all duration-500 ${
+        pct > 95 ? 'bg-[#BE123C]' : pct > 75 ? 'bg-amber-600' : 'bg-[var(--dusty-grape)] dark:bg-[var(--almond-silk)]'
+      }`;
+
+      const net = balances(trip);
+
+      // Compact Travel Crew Pills
+      document.getElementById('crewListContainer').innerHTML = trip.members.map(id => {
+        const m = P(id);
+        const bal = net[id] || 0;
+        const badgeText = bal > 0.5 ? `+${money(bal, trip.cur)}` : bal < -0.5 ? `-${money(Math.abs(bal), trip.cur)}` : 'Settled';
+        const badgeCls = bal > 0.5
+          ? 'text-[#15803D] dark:text-emerald-400'
+          : bal < -0.5
+          ? 'text-[#BE123C] dark:text-rose-400'
+          : 'text-[var(--lilac-ash)]';
+        return `
+          <button onclick="openTravelerModal('${id}')" class="shrink-0 flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/95 dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/80 dark:border-[#2D3047] hover:border-[var(--dusty-grape)] transition text-left">
+            <div class="w-7 h-7 rounded-full bg-[var(--parchment)] dark:bg-[#26283B] text-[var(--space-indigo)] dark:text-[#F4F1EE] font-semibold text-xs flex items-center justify-center shrink-0 border border-[var(--almond-silk)]/60 dark:border-transparent">
+              ${esc((m.name[0] || '?').toUpperCase())}
+            </div>
+            <div>
+              <p class="text-xs font-semibold leading-tight">${esc(m.name)}</p>
+              <p class="text-[11px] font-medium ${badgeCls} leading-tight mt-0.5">${badgeText}</p>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      renderTripSubContent();
+      renderSettleTab(trip, net);
+      renderAllTripsHub();
+      renderSettingsTab();
+    }
+
+    function setTripSubTab(sub) {
+      state.tripSubTab = sub;
+      ['overview', 'expenses', 'balances', 'insights', 'notes'].forEach(k => {
+        const sec = document.getElementById(`trip-sub-${k}`);
+        if (sec) sec.classList.toggle('hidden', k !== sub);
+        const btn = document.getElementById(`sub-${k}`);
+        if (btn) {
+          btn.className = k === sub
+            ? 'py-1.5 rounded-lg bg-white dark:bg-[#26283B] text-[var(--space-indigo)] dark:text-white shadow-xs transition'
+            : 'py-1.5 rounded-lg text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] transition';
+        }
+      });
+      renderTripSubContent();
+    }
+
+    function renderTripSubContent() {
+      const trip = T();
+      const net = balances(trip);
+      const nonPay = trip.exp.filter(e => !e.pay);
+
+      // 0. Overview Sub-Tab
+      const catTotals = {};
+      nonPay.forEach(e => catTotals[e.cat] = (catTotals[e.cat] || 0) + e.amt);
+
+      const ovGrid = document.getElementById('overviewCategoryGrid');
+      if (ovGrid) {
+        ovGrid.innerHTML = S.cats.map(([ic, lbl]) => `
+          <div onclick="state.expenseFilter='${esc(lbl)}'; setTripSubTab('expenses');" class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] hover:border-[var(--dusty-grape)] flex items-center gap-2.5 cursor-pointer transition">
+            <span class="w-8 h-8 rounded-lg bg-[var(--parchment)]/80 dark:bg-[#26283B] flex items-center justify-center text-sm shrink-0">${ic}</span>
+            <div class="min-w-0">
+              <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] truncate">${esc(lbl)}</p>
+              <p class="text-xs font-semibold truncate">${money(catTotals[lbl] || 0, trip.cur)}</p>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      const ovRecent = document.getElementById('overviewRecentExpensesList');
+      if (ovRecent) {
+        const recent = [...trip.exp].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+        ovRecent.innerHTML = recent.length
+          ? recent.map(e => renderExpenseRow(e, trip)).join('')
+          : `<div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-dashed border-[var(--almond-silk)] dark:border-[#2D3047] p-6 text-center">
+               <p class="text-xs font-semibold">No expenses yet</p>
+               <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mt-1">Use Quick Add above or tap + below to log a bill.</p>
+             </div>`;
+      }
+
+      // 1. Expenses Sub-Tab
+      const cats = ['All', ...S.cats.map(c => c[1])];
+      document.getElementById('expenseFilterBar').innerHTML = cats.map(c => {
+        const active = state.expenseFilter === c;
+        return `
+          <button
+            onclick="state.expenseFilter='${esc(c)}'; renderTripSubContent();"
+            class="px-3 py-1 rounded-full text-[11px] font-medium shrink-0 border transition ${
+              active
+                ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white border-[var(--space-indigo)] dark:border-[var(--dusty-grape)]'
+                : 'bg-white/95 dark:bg-[#1A1C2C] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] border-[var(--almond-silk)]/80 dark:border-[#2D3047]'
+            }"
+          >
+            ${c === 'All' ? 'All' : `${catIcon(c)} ${esc(c)}`}
+          </button>
+        `;
+      }).join('');
+
+      const q = state.searchQuery.toLowerCase();
+      const filtered = [...trip.exp]
+        .filter(e => state.expenseFilter === 'All' || e.cat === state.expenseFilter)
+        .filter(e => !q || `${e.title} ${P(e.paid).name} ${e.cat}`.toLowerCase().includes(q))
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      document.getElementById('tripExpensesList').innerHTML = filtered.length
+        ? filtered.map(e => renderExpenseRow(e, trip)).join('')
+        : `<div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-dashed border-[var(--almond-silk)] dark:border-[#2D3047] p-6 text-center">
+             <p class="text-xs font-semibold">No matching bills</p>
+             <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mt-1">Use Quick Add above or tap + below to log a bill.</p>
+           </div>`;
+
+      // 2. Balances Sub-Tab
+      document.getElementById('tripNetBalancesList').innerHTML = trip.members.map(id => {
+        const val = net[id] || 0;
+        const isPos = val > 0.01;
+        const isNeg = val < -0.01;
+        return `
+          <div class="py-2.5 flex items-center justify-between">
+            <span class="text-xs font-semibold">${esc(P(id).name)}</span>
+            <span class="text-xs font-semibold ${
+              isPos ? 'text-[#15803D] dark:text-emerald-400' : isNeg ? 'text-[#BE123C] dark:text-rose-400' : 'text-[var(--lilac-ash)]'
+            }">
+              ${isPos ? `Gets back ${money(val, trip.cur)}` : isNeg ? `Owes ${money(Math.abs(val), trip.cur)}` : 'Settled'}
+            </span>
+          </div>
+        `;
+      }).join('');
+
+      SL = settle(trip);
+      document.getElementById('tripSettlementPlanList').innerHTML = !SL.length
+        ? `<div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 text-center text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">
+             Everyone is settled up.
+           </div>`
+        : SL.map(([fromId, toId, amt], idx) => renderSettlementCard(fromId, toId, amt, trip, idx)).join('');
+
+      // 3. Insights Sub-Tab
+      const total = spent(trip) || 1;
+      document.getElementById('insightsCategoryBars').innerHTML = S.cats.map(([ic, lbl]) => {
+        const v = catTotals[lbl] || 0;
+        const w = Math.round((v / total) * 100);
+        return `
+          <div>
+            <div class="flex justify-between text-xs mb-1">
+              <span class="font-medium">${ic} ${esc(lbl)}</span>
+              <span class="font-semibold">${money(v, trip.cur)} <span class="text-[var(--lilac-ash)] font-normal">(${w}%)</span></span>
+            </div>
+            <div class="w-full h-1.5 bg-[var(--parchment)] dark:bg-[#26283B] rounded-full overflow-hidden">
+              <div class="h-full bg-[var(--dusty-grape)] dark:bg-[var(--almond-silk)] rounded-full" style="width:${w}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const paidMap = {}, shareMap = {}, dayMap = {};
+      nonPay.forEach(e => {
+        dayMap[e.date] = (dayMap[e.date] || 0) + e.amt;
+        if (e.payers) Object.keys(e.payers).forEach(k => paidMap[k] = (paidMap[k] || 0) + e.payers[k] * (e.rate || 1));
+        else paidMap[e.paid] = (paidMap[e.paid] || 0) + e.amt;
+        const s = shares(e);
+        for (const k in s) shareMap[k] = (shareMap[k] || 0) + s[k];
+      });
+
+      ['paid', 'share'].forEach(k => {
+        const b = document.getElementById(`ins-btn-${k}`);
+        if (b) b.className = state.insightTab === k ? 'px-2 py-0.5 rounded-md bg-white dark:bg-[#1A1C2C] text-[var(--space-indigo)] dark:text-white' : 'px-2 py-0.5 rounded-md text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]';
+      });
+
+      const activeMap = state.insightTab === 'paid' ? paidMap : shareMap;
+      const entries = Object.entries(activeMap).sort((a, b) => b[1] - a[1]);
+      const maxM = (entries[0] && entries[0][1]) || 1;
+      document.getElementById('insightsMemberBars').innerHTML = entries.length
+        ? entries.map(([id, v]) => `
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="font-medium">${esc(P(id).name)}</span>
+                <span class="font-semibold">${money(v, trip.cur)}</span>
+              </div>
+              <div class="w-full h-1.5 bg-[var(--parchment)] dark:bg-[#26283B] rounded-full overflow-hidden">
+                <div class="h-full bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] rounded-full" style="width:${Math.max(3, (v / maxM) * 100)}%"></div>
+              </div>
+            </div>
+          `).join('')
+        : `<p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">No data yet.</p>`;
+
+      const days = Object.entries(dayMap).sort();
+      const maxD = Math.max(...days.map(d => d[1]), 1);
+      document.getElementById('insightsDailyChart').innerHTML = days.length
+        ? `<div class="flex items-end gap-2 h-24 pt-2 overflow-x-auto no-scrollbar">
+            ${days.map(([dt, v]) => `
+              <div class="flex-1 min-w-[48px] flex flex-col items-center gap-1">
+                <span class="text-[10px] font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">${money(v, trip.cur)}</span>
+                <div class="w-full max-w-[24px] rounded-t bg-[var(--dusty-grape)] dark:bg-[var(--almond-silk)]" style="height:${Math.max(6, (v / maxD) * 56)}px"></div>
+                <span class="text-[9px] text-[var(--lilac-ash)]">${fmtDate(dt)}</span>
+              </div>
+            `).join('')}
+          </div>`
+        : `<p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">No daily data yet.</p>`;
+
+      // 4. Notes & Checklist Sub-Tab
+      const noteInp = document.getElementById('tripPinnedNoteInput');
+      if (noteInp && document.activeElement !== noteInp) noteInp.value = trip.note || '';
+      const todos = trip.todos || [];
+      document.getElementById('tripTodoList').innerHTML = todos.length
+        ? todos.map((td, i) => `
+            <div class="py-2.5 flex items-center justify-between gap-2">
+              <label class="flex items-center gap-2.5 text-xs cursor-pointer flex-1 min-w-0">
+                <input type="checkbox" ${td.done ? 'checked' : ''} onchange="T().todos[${i}].done=this.checked; save(); renderTripSubContent();" class="rounded text-[var(--space-indigo)]" />
+                <span class="${td.done ? 'line-through text-[var(--lilac-ash)]' : 'font-medium'} truncate">${esc(td.text)}</span>
+              </label>
+              <button onclick="T().todos.splice(${i},1); save(); renderTripSubContent();" class="text-xs text-[var(--lilac-ash)] hover:text-[#BE123C] px-1">×</button>
+            </div>
+          `).join('')
+        : `<p class="text-xs text-[var(--lilac-ash)] py-2">No checklist items yet.</p>`;
+    }
+
+    function addTripTodo() {
+      const inp = document.getElementById('newTodoInput');
+      const txt = inp.value.trim();
+      if (!txt) return;
+      T().todos = T().todos || [];
+      T().todos.push({ id: uid(), text: txt, done: false });
+      inp.value = '';
+      save();
+      renderTripSubContent();
+    }
+
+    function renderExpenseRow(e, trip) {
+      if (e.pay) {
+        const icon = e.carry ? '↻' : e.adv ? '💰' : '✓';
+        const label = e.carry ? e.title : `${P(e.paid).name} ${e.adv ? 'advanced to' : 'paid'} ${P(Object.keys(e.parts)[0]).name}`;
+        return `
+          <div onclick="confirmRemovePayment('${e.id}')" class="bg-[var(--almond-silk)]/25 dark:bg-[#1A1C2C] rounded-xl px-3.5 py-2.5 border border-[var(--almond-silk)]/70 dark:border-[#2D3047] flex items-center justify-between gap-3 cursor-pointer">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-[#15803D] dark:text-emerald-400 text-xs font-bold flex items-center justify-center shrink-0">${icon}</span>
+              <div class="min-w-0">
+                <p class="text-xs font-semibold truncate">${esc(label)}</p>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">${e.carry ? 'Carry-over' : e.adv ? 'Advance' : 'Settlement'} · ${fmtDate(e.date)}</p>
+              </div>
+            </div>
+            <span class="text-xs font-semibold text-[#15803D] dark:text-emerald-400 shrink-0">${money(e.amt, trip.cur)}</span>
+          </div>
+        `;
+      }
+
+      const payerLabel = e.payers ? Object.keys(e.payers).map(k => P(k).name).join(' + ') : P(e.paid).name;
+      const fxTag = e.ocur && e.ocur !== trip.cur ? ` · ${money(e.oamt, e.ocur)}` : '';
+      const receiptTag = e.img ? ' · 📎' : '';
+
+      return `
+        <div onclick="openExpenseModal('${e.id}')" class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3.5 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] hover:border-[var(--dusty-grape)] flex items-center justify-between gap-3 cursor-pointer transition">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-lg bg-[var(--parchment)]/80 dark:bg-[#26283B] border border-[var(--almond-silk)]/60 dark:border-transparent flex items-center justify-center text-base shrink-0">
+              ${catIcon(e.cat)}
+            </div>
+            <div class="min-w-0">
+              <p class="text-sm font-semibold truncate">${esc(e.title)}</p>
+              <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mt-0.5 truncate">
+                ${esc(payerLabel)} paid · ${MODES[e.mode]}${fxTag}${receiptTag}
+              </p>
+            </div>
+          </div>
+          <div class="text-right shrink-0">
+            <p class="text-sm font-semibold">${money(e.amt, trip.cur)}</p>
+            <p class="text-[11px] text-[var(--lilac-ash)] mt-0.5">${fmtDate(e.date)}</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSettlementCard(fromId, toId, amt, trip, idx) {
+      const receiver = P(toId);
+      const upiBtn = receiver.upi
+        ? `<a href="upi://pay?pa=${encodeURIComponent(receiver.upi)}&pn=${encodeURIComponent(receiver.name)}&am=${amt.toFixed(2)}&cu=${trip.cur === '₹' ? 'INR' : 'USD'}&tn=${encodeURIComponent(trip.name)}" class="px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">UPI</a>`
+        : '';
+      return `
+        <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3.5 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 text-xs">
+              <span class="font-semibold text-[#BE123C] dark:text-rose-400 truncate">${esc(P(fromId).name)}</span>
+              <span class="text-[var(--lilac-ash)]">→</span>
+              <span class="font-semibold text-[#15803D] dark:text-emerald-400 truncate">${esc(receiver.name)}</span>
+            </div>
+            <p class="text-sm font-bold mt-0.5">${money(amt, trip.cur)}</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${upiBtn}
+            <button onclick="sendPaymentNudge(${idx})" class="px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-[11px] font-medium">Nudge</button>
+            <button onclick="recordSettlement(${idx})" class="px-2.5 py-1 rounded-lg bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-[11px] font-semibold">Mark Paid</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSettleTab(trip, net) {
+      document.getElementById('netBalancesList').innerHTML = trip.members.map(id => {
+        const val = net[id] || 0;
+        const isPos = val > 0.01;
+        const isNeg = val < -0.01;
+        return `
+          <div class="py-2.5 flex items-center justify-between">
+            <span class="text-xs font-semibold">${esc(P(id).name)}</span>
+            <span class="text-xs font-semibold ${
+              isPos ? 'text-[#15803D] dark:text-emerald-400' : isNeg ? 'text-[#BE123C] dark:text-rose-400' : 'text-[var(--lilac-ash)]'
+            }">
+              ${isPos ? `Gets back ${money(val, trip.cur)}` : isNeg ? `Owes ${money(Math.abs(val), trip.cur)}` : 'Settled'}
+            </span>
+          </div>
+        `;
+      }).join('');
+
+      SL = settle(trip);
+      document.getElementById('settlementPlanList').innerHTML = !SL.length
+        ? `<div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 text-center text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">
+             Everyone is settled up.
+           </div>`
+        : SL.map(([fromId, toId, amt], idx) => renderSettlementCard(fromId, toId, amt, trip, idx)).join('');
+
+      renderGlobalDebtsSection('settleGlobalDebtsContainer');
+    }
+
+    // ==================== CROSS-TRIP GLOBAL DEBTS & EXECUTIVE PORTFOLIO ====================
+    function computeGlobalDebtsByCurrency() {
+      const byCur = {};
+      S.trips.forEach(tr => {
+        const cur = tr.cur || '₹';
+        if (!byCur[cur]) byCur[cur] = { net: {}, tripsCount: 0, totalSpent: 0 };
+        byCur[cur].tripsCount += 1;
+        byCur[cur].totalSpent += spent(tr);
+        const n = balances(tr);
+        for (const pid in n) byCur[cur].net[pid] = (byCur[cur].net[pid] || 0) + n[pid];
+      });
+
+      const result = [];
+      Object.entries(byCur).forEach(([cur, info]) => {
+        const d = [], c = [];
+        for (const pid in info.net) {
+          const v = Math.round(info.net[pid] * 100) / 100;
+          if (v < -0.009) d.push([pid, -v]);
+          else if (v > 0.009) c.push([pid, v]);
+        }
+        d.sort((a, b) => b[1] - a[1]);
+        c.sort((a, b) => b[1] - a[1]);
+        const transfers = [];
+        let i = 0, j = 0;
+        while (i < d.length && j < c.length) {
+          const m = Math.min(d[i][1], c[j][1]);
+          transfers.push({ from: d[i][0], to: c[j][0], amount: Math.round(m * 100) / 100 });
+          d[i][1] -= m;
+          c[j][1] -= m;
+          if (d[i][1] < 0.01) i++;
+          if (c[j][1] < 0.01) j++;
+        }
+        result.push({ cur, transfers, net: info.net, tripsCount: info.tripsCount, totalSpent: info.totalSpent });
+      });
+      return result;
+    }
+
+    function renderGlobalDebtsSection(containerId) {
+      const box = document.getElementById(containerId);
+      if (!box) return;
+      const groups = computeGlobalDebtsByCurrency();
+      const allTransfers = groups.flatMap(g => g.transfers.map(t => ({ ...t, cur: g.cur })));
+
+      if (!allTransfers.length) {
+        box.innerHTML = `
+          <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-4 text-center text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">
+            Zero pending debts across all ${S.trips.length} trip(s).
+          </div>
+        `;
+        return;
+      }
+
+      box.innerHTML = allTransfers.map(item => {
+        const receiver = P(item.to);
+        const upiLink = receiver.upi
+          ? `<a href="upi://pay?pa=${encodeURIComponent(receiver.upi)}&pn=${encodeURIComponent(receiver.name)}&am=${item.amount.toFixed(2)}&cu=${item.cur === '₹' ? 'INR' : 'USD'}&tn=${encodeURIComponent('TripSplit All-Trips Settlement')}" class="px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-[11px] font-semibold">UPI</a>`
+          : '';
+        return `
+          <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3.5 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 text-xs">
+                <span class="font-semibold text-[#BE123C] dark:text-rose-400 truncate">${esc(P(item.from).name)}</span>
+                <span class="text-[var(--lilac-ash)]">owes</span>
+                <span class="font-semibold text-[#15803D] dark:text-emerald-400 truncate">${esc(receiver.name)}</span>
+              </div>
+              <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mt-0.5">Net across all ${item.cur} trips</p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              ${upiLink}
+              <span class="text-xs font-bold bg-[var(--parchment)] dark:bg-[#26283B] px-2.5 py-1 rounded-lg">
+                ${money(item.amount, item.cur)}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function copyGlobalDebtsReport() {
+      const groups = computeGlobalDebtsByCurrency();
+      const lines = ['TripSplit — All-Trips Global Debts Summary', ''];
+      groups.forEach(g => {
+        lines.push(`Currency: ${g.cur} (${g.tripsCount} trips · Total: ${money(g.totalSpent, g.cur)})`);
+        if (!g.transfers.length) lines.push('• All settled up');
+        else g.transfers.forEach(t => lines.push(`• ${P(t.from).name} → ${P(t.to).name}: ${money(t.amount, g.cur)}`));
+        lines.push('');
+      });
+      copyToClipboard(lines.join('\n'));
+      toast('All-trips debt summary copied');
+    }
+
+    function renderAllTripsHub() {
+      const groups = computeGlobalDebtsByCurrency();
+      const totalBills = S.trips.reduce((s, t) => s + t.exp.filter(e => !e.pay).length, 0);
+      const pendingCount = groups.reduce((s, g) => s + g.transfers.length, 0);
+      const primaryGroup = groups[0] || { cur: '₹', totalSpent: 0, tripsCount: 1 };
+
+      const kpiBox = document.getElementById('globalKpiBanner');
+      if (kpiBox) {
+        kpiBox.innerHTML = `
+          <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-2xl border border-[var(--almond-silk)]/80 dark:border-[#2D3047] p-5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Lifetime Portfolio Spend</span>
+              <span class="px-2 py-0.5 rounded-md bg-[var(--parchment)] dark:bg-[#26283B] text-[11px] font-medium text-[var(--space-indigo)] dark:text-[var(--lilac-ash)]">${S.trips.length} Trips · ${S.people.length} People</span>
+            </div>
+            <p class="text-2xl font-bold tracking-tight mt-1">
+              ${groups.map(g => money(g.totalSpent, g.cur)).join(' + ') || money(0)}
+            </p>
+            <div class="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-[var(--almond-silk)]/40 dark:border-[#26283B]">
+              <div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Total Bills</p>
+                <p class="text-sm font-semibold mt-0.5">${totalBills}</p>
+              </div>
+              <div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Pending Debts</p>
+                <p class="text-sm font-semibold text-amber-700 dark:text-amber-400 mt-0.5">${pendingCount}</p>
+              </div>
+              <div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Avg / Trip</p>
+                <p class="text-sm font-semibold mt-0.5">${money(primaryGroup.totalSpent / Math.max(1, primaryGroup.tripsCount), primaryGroup.cur)}</p>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      renderGlobalDebtsSection('globalDebtsList');
+
+      const portfolioBox = document.getElementById('allTripsPortfolioList');
+      if (portfolioBox) {
+        portfolioBox.innerHTML = S.trips.map(tr => {
+          const slCount = settle(tr).length;
+          const isCur = tr.id === S.cur;
+          const trDur = calcTripDuration(tr.startDate, tr.endDate, tr.days);
+          return `
+            <div onclick="S.cur='${tr.id}'; save(); switchTab('trip'); renderAll();" class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3.5 border ${isCur ? 'border-[var(--space-indigo)] dark:border-[var(--almond-silk)]' : 'border-[var(--almond-silk)]/80 dark:border-[#2D3047]'} flex items-center justify-between gap-3 cursor-pointer transition">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <p class="text-sm font-semibold truncate">${esc(tr.name)}</p>
+                  ${isCur ? '<span class="px-1.5 py-0.5 rounded bg-[var(--almond-silk)]/40 dark:bg-[#26283B] text-[9px] font-semibold uppercase">Active</span>' : ''}
+                </div>
+                <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mt-0.5 truncate">
+                  ${tr.members.length} travelers · ${trDur.days}d · ${slCount ? `${slCount} pending` : 'Settled'}
+                </p>
+              </div>
+              <div class="text-right shrink-0">
+                <p class="text-sm font-semibold">${money(spent(tr), tr.cur)}</p>
+                <p class="text-[11px] text-[var(--lilac-ash)]">${fmtTripRange(tr)}</p>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      const catMap = {};
+      S.trips.forEach(tr => tr.exp.filter(e => !e.pay).forEach(e => catMap[e.cat] = (catMap[e.cat] || 0) + e.amt));
+      const catGrid = document.getElementById('globalCategoryGrid');
+      if (catGrid) {
+        catGrid.innerHTML = S.cats.map(([ic, label]) => `
+          <div class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] flex items-center gap-2.5">
+            <span class="text-base">${ic}</span>
+            <div class="min-w-0">
+              <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] truncate">${esc(label)}</p>
+              <p class="text-xs font-semibold truncate">${money(catMap[label] || 0, primaryGroup.cur)}</p>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      const feedBox = document.getElementById('globalRecentFeed');
+      if (feedBox) {
+        const combined = S.trips.flatMap(tr => tr.exp.filter(e => !e.pay).map(e => ({ ...e, _trip: tr })))
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .slice(0, 6);
+        feedBox.innerHTML = combined.length
+          ? combined.map(e => `
+              <div onclick="S.cur='${e._trip.id}'; save(); switchTab('trip'); renderAll(); openExpenseModal('${e.id}');" class="bg-white/95 dark:bg-[#1A1C2C] rounded-xl p-3 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] flex items-center justify-between gap-3 cursor-pointer">
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold truncate">${esc(e.title)}</p>
+                  <p class="text-[11px] text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] truncate">${esc(e._trip.name)} · ${esc(P(e.paid).name)}</p>
+                </div>
+                <div class="text-right shrink-0">
+                  <p class="text-xs font-semibold">${money(e.amt, e._trip.cur)}</p>
+                  <p class="text-[10px] text-[var(--lilac-ash)]">${fmtDate(e.date)}</p>
+                </div>
+              </div>
+            `).join('')
+          : `<p class="text-xs text-[var(--lilac-ash)] text-center py-4">No activity across trips yet.</p>`;
+      }
+    }
+
+    function renderSettingsTab() {
+      applyTheme();
+      let kb = 0;
+      try { kb = ((localStorage.getItem('tripsplit2') || '').length / 1024).toFixed(1); } catch (e) {}
+      document.getElementById('backupStatusText').textContent =
+        `Local storage: ${kb} KB used · Last backup: ${S.last ? new Date(S.last).toLocaleString() : 'Never'}`;
+
+      const travBox = document.getElementById('settingsTravelersList');
+      if (travBox) {
+        travBox.innerHTML = S.people.map(p => `
+          <div onclick="openTravelerModal('${p.id}')" class="py-2.5 flex items-center justify-between cursor-pointer">
+            <div>
+              <p class="text-xs font-semibold">${esc(p.name)}</p>
+              <p class="text-[11px] text-[var(--lilac-ash)]">${p.upi ? esc(p.upi) : 'No UPI handle'} · ${S.trips.filter(t => t.members.includes(p.id)).length} trips</p>
+            </div>
+            <span class="text-xs text-[var(--dusty-grape)] dark:text-[var(--almond-silk)]">Edit</span>
+          </div>
+        `).join('');
+      }
+
+      document.getElementById('settingsCategoriesList').innerHTML = S.cats.map(([ic, name], idx) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-medium">
+          ${ic} ${esc(name)}
+          ${S.cats.length > 1 ? `<button onclick="S.cats.splice(${idx},1); save(); renderAll();" class="text-[#BE123C] ml-1 font-bold">×</button>` : ''}
+        </span>
+      `).join('');
+
+      renderGitHubCard();
+      renderSheetCard();
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      ['trip', 'alltrips', 'settle', 'settings'].forEach(t => {
+        const viewEl = document.getElementById(`view-${t}`);
+        if (viewEl) viewEl.classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`nav-${t}`);
+        if (btn) {
+          btn.classList.toggle('text-[var(--space-indigo)]', t === tab);
+          btn.classList.toggle('dark:text-white', t === tab);
+          btn.classList.toggle('text-[var(--lilac-ash)]', t !== tab);
+        }
+      });
+      if (tab === 'alltrips') renderAllTripsHub();
+      if (tab === 'settings') renderSettingsTab();
+    }
+
+    // ==================== NATURAL LANGUAGE QUICK ADD ====================
+    function handleNLQuickAdd() {
+      const inp = document.getElementById('nlQuickInput');
+      const raw = inp.value.trim();
+      const trip = T();
+      if (!raw) return;
+      if (trip.members.length < 2) {
+        toast('Add at least 2 travelers first');
+        return;
+      }
+
+      const numMatch = raw.match(/(\d+(?:[.,]\d+)?)/);
+      if (!numMatch) {
+        toast('Include an amount, e.g. "Dinner 1200"');
+        return;
+      }
+
+      const amt = parseFloat(numMatch[1].replace(',', '.'));
+      let title = raw.replace(numMatch[0], '').trim();
+      let paid = trip.members[0];
+
+      const paidMatch = title.match(/\b(?:paid\s+by|by)\s+([a-zA-Z0-9_]+)/i);
+      if (paidMatch) {
+        const q = paidMatch[1].toLowerCase();
+        const found = trip.members.find(id => P(id).name.toLowerCase().startsWith(q));
+        if (found) paid = found;
+        title = title.replace(paidMatch[0], '').trim();
+      }
+
+      title = title.replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '') || 'Quick Expense';
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+
+      const low = title.toLowerCase();
+      let catHint = S.cats[0][1];
+      if (/hotel|stay|villa|airbnb|room|resort/.test(low)) catHint = 'Stay';
+      else if (/taxi|uber|ola|cab|fuel|petrol|flight|train|bus|scooter|rental/.test(low)) catHint = 'Travel';
+      else if (/ticket|tour|boat|kayak|park|museum|entry/.test(low)) catHint = 'Activity';
+      else if (/shop|gift|mall|clothes/.test(low)) catHint = 'Shopping';
+      else if (/dinner|lunch|breakfast|coffee|food|pizza|drink|bar|snack/.test(low)) catHint = 'Food';
+
+      const matched = S.cats.find(c => c[1].toLowerCase().includes(catHint.toLowerCase()));
+      trip.exp.push({
+        id: uid(),
+        title,
+        amt: Math.round(amt * 100) / 100,
+        oamt: Math.round(amt * 100) / 100,
+        ocur: trip.cur,
+        rate: 1,
+        cat: matched ? matched[1] : S.cats[0][1],
+        paid,
+        date: today(),
+        mode: 'eq',
+        parts: Object.fromEntries(trip.members.map(i => [i, 1]))
+      });
+
+      inp.value = '';
+      save();
+      renderAll();
+      toast(`Added "${title}" (${money(amt, trip.cur)})`);
+    }
+
+    // ==================== MODALS: TRIP FORM, TRAVELERS ====================
+    function showModal(html) {
+      document.getElementById('modalSheet').innerHTML = html;
+      document.getElementById('modalBackdrop').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.add('hidden');
+    }
+
+    function openTripFormModal(isEdit) {
+      const existing = isEdit ? T() : null;
+      const defaultStart = today();
+      const defaultEnd = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+      TD = existing
+        ? {
+            startDate: existing.startDate || defaultStart,
+            endDate: existing.endDate || existing.startDate || defaultEnd,
+            ...JSON.parse(JSON.stringify(existing))
+          }
+        : {
+            name: '',
+            location: '',
+            startDate: defaultStart,
+            endDate: defaultEnd,
+            emoji: '🌴',
+            cur: '₹',
+            budget: 40000,
+            days: 5,
+            members: S.people.map(p => p.id),
+            isNew: true
+          };
+
+      if (TD.endDate < TD.startDate) TD.endDate = TD.startDate;
+      const dur = calcTripDuration(TD.startDate, TD.endDate, TD.days);
+      TD.days = dur.days;
+
+      showModal(`
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+          <h3 class="text-base font-bold">${isEdit ? 'Trip Settings' : 'New Trip'}</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold px-2.5">✕</button>
+        </div>
+        <div class="space-y-3.5 mt-4">
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Trip Name</label>
+            <input id="tfName" value="${esc(TD.name)}" placeholder="e.g., Tokyo Team Offsite" class="w-full px-3.5 py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-sm font-semibold focus:outline-none focus:border-[var(--dusty-grape)]" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Location</label>
+            <input id="tfLoc" value="${esc(TD.location || '')}" placeholder="City, Country" class="w-full px-3.5 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs focus:outline-none focus:border-[var(--dusty-grape)]" />
+          </div>
+
+          <!-- Clean Non-Overlapping Native Calendar Date Pickers -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="min-w-0">
+              <label for="tfStartDate" class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Start Date</label>
+              <input id="tfStartDate" type="date" value="${TD.startDate}" onchange="handleTripDateChange('start', this.value)"
+                class="w-full px-3 py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold focus:outline-none focus:border-[var(--dusty-grape)]" />
+            </div>
+            <div class="min-w-0">
+              <label for="tfEndDate" class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">End Date</label>
+              <input id="tfEndDate" type="date" min="${TD.startDate}" value="${TD.endDate}" onchange="handleTripDateChange('end', this.value)"
+                class="w-full px-3 py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold focus:outline-none focus:border-[var(--dusty-grape)]" />
+            </div>
+          </div>
+
+          <!-- Read-Only Auto-Calculated Duration Pill -->
+          <div class="px-3.5 py-2.5 rounded-xl bg-[var(--parchment)]/80 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] flex items-center justify-between gap-2 select-none">
+            <div class="flex items-center gap-2 text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] min-w-0">
+              <svg class="w-3.5 h-3.5 text-[var(--space-indigo)] dark:text-[var(--almond-silk)] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <span class="truncate">Duration (Auto)</span>
+            </div>
+            <span id="tfAutoDurationBadge" class="text-xs font-bold text-[var(--space-indigo)] dark:text-white shrink-0">${dur.label}</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Base Currency</label>
+              <select id="tfCur" class="w-full px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold focus:outline-none focus:border-[var(--dusty-grape)]">
+                ${CURS.map(c => `<option value="${c}" ${TD.cur === c ? 'selected' : ''}>${c} (${CC[c] || c})</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Target Budget</label>
+              <input id="tfBudget" type="number" min="0" value="${TD.budget || 40000}" class="w-full px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold focus:outline-none focus:border-[var(--dusty-grape)]" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Assigned Travelers</label>
+            <div class="flex flex-wrap gap-1.5">
+              ${S.people.map(p => {
+                const inc = TD.members.includes(p.id);
+                return `<button type="button" onclick="toggleTripDraftMember('${p.id}', this)" class="px-3 py-1 rounded-full text-xs font-medium border transition ${inc ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white border-transparent' : 'bg-[var(--parchment)] dark:bg-[#26283B] border-transparent'}">${esc(p.name)}</button>`;
+              }).join('')}
+            </div>
+          </div>
+          <div class="flex gap-2 pt-2">
+            ${isEdit && S.trips.length > 1 ? `<button type="button" onclick="deleteCurrentTrip()" class="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-[#BE123C] dark:text-rose-400 text-xs font-semibold">Delete</button>` : ''}
+            <button type="button" onclick="saveTripForm()" class="flex-1 py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold hover:opacity-90 transition">
+              ${isEdit ? 'Save Changes' : 'Create Trip'}
+            </button>
+          </div>
+        </div>
+      `);
+    }
+
+    function handleTripDateChange(which, val) {
+      if (!val || !TD) return;
+      if (which === 'start') {
+        TD.startDate = val;
+        const endEl = document.getElementById('tfEndDate');
+        if (endEl) endEl.min = val;
+        if (!TD.endDate || TD.endDate < val) {
+          TD.endDate = val;
+          if (endEl) endEl.value = val;
+        }
+      } else {
+        TD.endDate = val < TD.startDate ? TD.startDate : val;
+        const endEl = document.getElementById('tfEndDate');
+        if (endEl && endEl.value !== TD.endDate) endEl.value = TD.endDate;
+      }
+      const dur = calcTripDuration(TD.startDate, TD.endDate, TD.days);
+      TD.days = dur.days;
+      const bLbl = document.getElementById('tfAutoDurationBadge');
+      if (bLbl) bLbl.textContent = dur.label;
+    }
+
+    function toggleTripDraftMember(pid, btn) {
+      const idx = TD.members.indexOf(pid);
+      if (idx >= 0) {
+        if (!TD.isNew && T().exp.some(e => e.paid === pid || (e.parts && pid in e.parts))) {
+          toast('Cannot remove: member is in existing bills');
+          return;
+        }
+        TD.members.splice(idx, 1);
+      } else {
+        TD.members.push(pid);
+      }
+      btn.className = `px-3 py-1 rounded-full text-xs font-medium border transition ${TD.members.includes(pid) ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white border-transparent' : 'bg-[var(--parchment)] dark:bg-[#26283B] border-transparent'}`;
+    }
+
+    function saveTripForm() {
+      TD.name = document.getElementById('tfName').value.trim() || 'My Trip';
+      TD.location = document.getElementById('tfLoc').value.trim() || 'Group Trip';
+      const sVal = document.getElementById('tfStartDate').value || TD.startDate || today();
+      let eVal = document.getElementById('tfEndDate').value || TD.endDate || sVal;
+      if (eVal < sVal) eVal = sVal;
+      TD.startDate = sVal;
+      TD.endDate = eVal;
+      const dur = calcTripDuration(sVal, eVal, TD.days);
+      TD.days = dur.days;
+      TD.dates = fmtTripRange(TD);
+      TD.cur = document.getElementById('tfCur').value;
+      TD.budget = parseFloat(document.getElementById('tfBudget').value) || 40000;
+
+      if (TD.isNew) {
+        delete TD.isNew;
+        TD.id = uid();
+        TD.exp = [];
+        S.trips.unshift(TD);
+        S.cur = TD.id;
+      } else {
+        S.trips = S.trips.map(t => t.id === TD.id ? TD : t);
+      }
+      save();
+      closeModal();
+      renderAll();
+      toast('Trip saved');
+    }
+
+    function deleteCurrentTrip() {
+      const id = TD.id;
+      S.trips = S.trips.filter(t => t.id !== id);
+      S.cur = S.trips[0].id;
+      save();
+      closeModal();
+      renderAll();
+      toast('Trip deleted');
+    }
+
+    function openTravelerModal(editId) {
+      const p = editId ? P(editId) : { id: uid(), name: '', upi: '', isNew: true };
+      window._editPerson = JSON.parse(JSON.stringify(p));
+      showModal(`
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+          <h3 class="text-base font-bold">${editId ? 'Traveler Details' : 'Add Traveler'}</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold px-2.5">✕</button>
+        </div>
+        <div class="space-y-3.5 mt-4">
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Full Name</label>
+            <input id="tpName" value="${esc(p.name)}" placeholder="e.g., Rohan" class="w-full px-3.5 py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-sm font-semibold" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">UPI ID / Payment Handle (Optional)</label>
+            <input id="tpUpi" value="${esc(p.upi || '')}" placeholder="e.g., rohan@okicici" class="w-full px-3.5 py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+          </div>
+          <button onclick="saveTravelerProfile()" class="w-full py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">
+            Save Traveler
+          </button>
+        </div>
+      `);
+    }
+
+    function saveTravelerProfile() {
+      const p = window._editPerson;
+      p.name = document.getElementById('tpName').value.trim();
+      p.upi = document.getElementById('tpUpi').value.trim();
+      if (!p.name) { toast('Enter a name'); return; }
+      if (p.isNew) {
+        delete p.isNew;
+        S.people.push(p);
+        if (!T().members.includes(p.id)) T().members.push(p.id);
+      } else {
+        S.people = S.people.map(x => x.id === p.id ? p : x);
+        if (!T().members.includes(p.id)) T().members.push(p.id);
+      }
+      save();
+      closeModal();
+      renderAll();
+      toast(`${p.name} saved`);
+    }
+
+    // ==================== 5-MODE EXPENSE EDITOR WITH AUTO-BALANCING PERCENT & EXACT SPLITS ====================
+    function openExpenseModal(id) {
+      const t = T();
+      if (t.members.length < 2) {
+        toast('Add at least 2 travelers first');
+        openTravelerModal();
+        return;
+      }
+      const e = id && t.exp.find(x => x.id === id);
+      EID = id || null;
+      D = e
+        ? {
+            ...JSON.parse(JSON.stringify(e)),
+            amt: String(e.oamt ?? e.amt),
+            cur: e.ocur || t.cur,
+            rate: String(e.rate || 1),
+            multi: !!e.payers,
+            payers: { ...(e.payers || {}) },
+            parts: { ...e.parts }
+          }
+        : {
+            cur: t.cur,
+            rate: '1',
+            title: '',
+            amt: '',
+            cat: (S.cats[0] && S.cats[0][1]) || 'Food',
+            paid: t.members[0],
+            date: today(),
+            mode: (t.def && t.def.mode) || 'eq',
+            parts: (t.def && Object.keys(t.def.parts).every(i => t.members.includes(i)))
+              ? { ...t.def.parts }
+              : Object.fromEntries(t.members.map(i => [i, 1]))
+          };
+      renderExpenseModal();
+    }
+
+    function renderExpenseModal() {
+      const t = T();
+      const showAutoHelper = D.mode === 'pc' || D.mode === 'ex';
+      showModal(`
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+          <h3 class="text-base font-bold">${EID ? 'Edit Expense' : 'New Expense'}</h3>
+          <button type="button" onclick="closeModal()" class="p-1.5 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold px-2.5">✕</button>
+        </div>
+
+        <div class="space-y-3.5 mt-3">
+          <div>
+            <input id="ea" inputmode="decimal" placeholder="0.00" value="${esc(D.amt)}" oninput="handleAmountInput(this.value)"
+              class="w-full text-center text-3xl font-bold py-3 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] focus:outline-none focus:border-[var(--dusty-grape)]" />
+            <div class="flex justify-center gap-1.5 mt-2">
+              <button type="button" onclick="applyTaxPct(5)" class="px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-[11px] font-medium">+5% GST</button>
+              <button type="button" onclick="applyTaxPct(10)" class="px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-[11px] font-medium">+10% Tip</button>
+              <button type="button" onclick="applyTaxPct(18)" class="px-2.5 py-1 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-[11px] font-medium">+18% Tax</button>
+            </div>
+          </div>
+
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+            ${[...new Set([t.cur, ...CURS])].map(c => `
+              <button type="button" onclick="setExpCurrency('${c}')" class="px-2.5 py-1 rounded-lg text-xs font-semibold shrink-0 ${D.cur === c ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white' : 'bg-[var(--parchment)] dark:bg-[#26283B]'}">${c}</button>
+            `).join('')}
+          </div>
+          <div id="fxRateBox" class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">${renderFxRateHTML()}</div>
+
+          <input placeholder="Description (e.g., Dinner, Airport Taxi)" value="${esc(D.title)}" oninput="D.title=this.value"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-sm" />
+
+          <div class="flex flex-wrap gap-1.5">
+            ${S.cats.map(([ic, nm]) => `
+              <button type="button" onclick="D.cat='${esc(nm)}'; renderExpenseModal();" class="px-3 py-1 rounded-lg text-xs font-medium ${D.cat === nm ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white' : 'bg-[var(--parchment)] dark:bg-[#26283B]'}">${ic} ${esc(nm)}</button>
+            `).join('')}
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Paid By</span>
+              <button type="button" onclick="D.multi=!D.multi; D.payers=D.payers||{}; renderExpenseModal();" class="text-xs font-semibold text-[var(--space-indigo)] dark:text-[var(--almond-silk)]">
+                ${D.multi ? 'Single Payer' : '+ Multiple Payers'}
+              </button>
+            </div>
+            <div id="paidByBox">${renderPaidByHTML()}</div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            <div class="min-w-0">
+              <label for="expDateInp" class="block text-[11px] font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Expense Date</label>
+              <input id="expDateInp" type="date" value="${D.date}" onchange="D.date=this.value||D.date;" class="w-full px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold focus:outline-none focus:border-[var(--dusty-grape)]" />
+            </div>
+            <div id="receiptBox" class="text-right">${renderReceiptHTML()}</div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Split Mode</span>
+              <button type="button" onclick="saveTripDefaultSplit()" class="text-[11px] font-semibold text-[var(--space-indigo)] dark:text-[var(--almond-silk)]">Save as Default</button>
+            </div>
+            <div class="grid grid-cols-5 gap-1 bg-[var(--parchment)] dark:bg-[#12131F] p-1 rounded-xl text-[11px] font-semibold">
+              ${Object.entries(MODES).map(([k, lbl]) => `
+                <button type="button" onclick="setSplitMode('${k}')" class="py-1.5 rounded-lg transition ${D.mode === k ? 'bg-white dark:bg-[#26283B] text-[var(--space-indigo)] dark:text-white shadow-xs' : 'text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]'}">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+
+          ${showAutoHelper ? `
+            <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-[var(--parchment)]/70 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-[11px]">
+              <span class="text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] font-medium">${D.mode === 'pc' ? 'Auto-locks total to 100.00%' : 'Auto-balances remaining amount'}</span>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="autoBalanceRemaining()" class="font-semibold text-[var(--space-indigo)] dark:text-[var(--almond-silk)] hover:underline">Auto-Balance</button>
+                <span class="text-[var(--lilac-ash)]">·</span>
+                <button type="button" onclick="resetSplitEvenly()" class="font-semibold text-[var(--dusty-grape)] dark:text-slate-300 hover:underline">Reset Equal</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <div class="bg-[var(--parchment)]/55 dark:bg-[#12131F] rounded-xl border border-[var(--almond-silk)]/70 dark:border-[#2D3047] divide-y divide-[var(--almond-silk)]/50 dark:divide-[#26283B]">
+            ${renderSplitRowsHTML()}
+          </div>
+          <p id="splitStatusMsg" class="text-xs font-semibold mt-1"></p>
+
+          <div class="flex gap-2 pt-2">
+            ${EID ? `<button type="button" onclick="deleteExpenseById('${EID}')" class="px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-[#BE123C] dark:text-rose-400 text-xs font-semibold">Delete</button>` : ''}
+            ${EID ? `<button type="button" onclick="duplicateExpense()" class="px-3.5 py-2.5 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Copy</button>` : ''}
+            <button type="button" onclick="saveExpense()" class="flex-1 py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold hover:opacity-90 transition">
+              Save Expense
+            </button>
+          </div>
+        </div>
+      `);
+      updateSplitUI();
+    }
+
+    function handleAmountInput(val) {
+      D.amt = val;
+      const t = T();
+      const totalAmt = parseFloat(String(val).replace(',', '.')) || 0;
+      if (D.mode === 'ex' && totalAmt > 0) {
+        const active = t.members.filter(i => (D.parts[i] || 0) > 0);
+        const list = active.length ? active : [...t.members];
+        distributeExactAmounts(list, totalAmt);
+        t.members.forEach(i => {
+          const inp = document.getElementById(`sp_inp_${i}`);
+          if (inp) inp.value = D.parts[i] || '';
+        });
+      }
+      updateSplitUI();
+    }
+
+    function applyTaxPct(pct) {
+      const curVal = parseFloat(String(D.amt).replace(',', '.')) || 0;
+      if (curVal <= 0) { toast('Enter base amount first'); return; }
+      const nextVal = (Math.round(curVal * (1 + pct / 100) * 100) / 100).toString();
+      const inp = document.getElementById('ea');
+      if (inp) inp.value = nextVal;
+      handleAmountInput(nextVal);
+    }
+
+    function setExpCurrency(c) {
+      const t = T();
+      D.cur = c;
+      D.rate = c === t.cur ? '1' : String((t.rates && t.rates[c]) || '');
+      renderExpenseModal();
+    }
+
+    function renderFxRateHTML() {
+      const t = T();
+      if (D.cur === t.cur) return '';
+      return `<div class="flex items-center gap-2 bg-[var(--parchment)]/55 dark:bg-[#12131F] px-3 py-2 rounded-xl border border-[var(--almond-silk)]/70 dark:border-[#2D3047]">
+        <span>1 ${esc(D.cur)} =</span>
+        <input inputmode="decimal" placeholder="rate" value="${esc(D.rate)}" oninput="D.rate=this.value; updateSplitUI();" class="w-20 px-2 py-1 rounded-lg bg-white dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold" />
+        <span>${esc(t.cur)}</span>
+        <span id="fxConverted" class="font-semibold text-[var(--space-indigo)] dark:text-white ml-auto"></span>
+      </div>`;
+    }
+
+    function renderPaidByHTML() {
+      const t = T();
+      if (!D.multi) {
+        return `<div class="flex flex-wrap gap-1.5">
+          ${t.members.map(i => `
+            <button type="button" onclick="D.paid='${i}'; renderExpenseModal();" class="px-3 py-1 rounded-full text-xs font-medium ${D.paid === i ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white' : 'bg-[var(--parchment)] dark:bg-[#26283B]'}">${esc(P(i).name)}</button>
+          `).join('')}
+        </div>`;
+      }
+      return `<div class="bg-[var(--parchment)]/55 dark:bg-[#12131F] rounded-xl border border-[var(--almond-silk)]/70 dark:border-[#2D3047] divide-y divide-[var(--almond-silk)]/50 dark:divide-[#26283B]">
+        ${t.members.map(i => `
+          <div class="px-3 py-2 flex items-center justify-between">
+            <span class="text-xs font-medium">${esc(P(i).name)}</span>
+            <input inputmode="decimal" placeholder="0" value="${D.payers[i] || ''}" oninput="D.payers['${i}']=parseFloat(this.value.replace(',','.'))||0; updateSplitUI();" class="w-24 text-right px-2 py-1 rounded-lg bg-white dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold" />
+          </div>
+        `).join('')}
+      </div>`;
+    }
+
+    function renderReceiptHTML() {
+      if (D.img) {
+        return `<div class="flex items-center justify-end gap-2">
+          <img src="${D.img}" onclick="window.open(D.img)" class="w-9 h-9 rounded-lg object-cover border cursor-pointer" />
+          <button type="button" onclick="D.img=null; renderExpenseModal();" class="text-[11px] text-[#BE123C] font-semibold">Remove</button>
+        </div>`;
+      }
+      return `<label class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-medium cursor-pointer">
+        <span>📎 Receipt</span>
+        <input type="file" accept="image/*" hidden onchange="rcPick(this)" />
+      </label>`;
+    }
+
+    function rcPick(inp) {
+      const f = inp.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const im = new Image();
+        im.onload = () => {
+          const k = Math.min(1, 720 / Math.max(im.width, im.height));
+          const c = document.createElement('canvas');
+          c.width = im.width * k;
+          c.height = im.height * k;
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          D.img = c.toDataURL('image/jpeg', 0.65);
+          renderExpenseModal();
+        };
+        im.src = r.result;
+      };
+      r.readAsDataURL(f);
+    }
+
+    function renderSplitRowsHTML() {
+      const t = T();
+      if (D.mode === 'it') {
+        D.items = D.items || [{ n: '', p: 0, who: [...t.members] }];
+        return D.items.map((it, idx) => `
+          <div class="p-3 space-y-2">
+            <div class="flex gap-2">
+              <input placeholder="Item" value="${esc(it.n || '')}" oninput="D.items[${idx}].n=this.value" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+              <input inputmode="decimal" placeholder="0.00" value="${it.p || ''}" oninput="D.items[${idx}].p=parseFloat(this.value.replace(',','.'))||0; updateSplitUI();" class="w-20 text-right px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold" />
+              <button type="button" onclick="D.items.splice(${idx},1); renderExpenseModal();" class="text-[#BE123C] px-1.5 font-bold">✕</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${t.members.map(i => `
+                <button type="button" onclick="toggleItemMember(${idx}, '${i}')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium ${it.who.includes(i) ? 'bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white' : 'bg-white dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/70 dark:border-[#2D3047]'}">${esc(P(i).name)}</button>
+              `).join('')}
+            </div>
+          </div>
+        `).join('') + `<div class="p-2.5 text-center"><button type="button" onclick="D.items.push({n:'',p:0,who:[...T().members]}); renderExpenseModal();" class="text-xs font-semibold text-[var(--space-indigo)] dark:text-[var(--almond-silk)]">+ Add Item</button></div>`;
+      }
+
+      return t.members.map(i => {
+        const v = D.parts[i] || 0;
+        const ctrl = D.mode === 'eq'
+          ? `<input type="checkbox" ${v > 0 ? 'checked' : ''} onchange="D.parts['${i}']=this.checked?1:0; updateSplitUI();" class="w-4 h-4 rounded text-[var(--space-indigo)]" />`
+          : `<div class="flex items-center gap-1">
+               <input id="sp_inp_${i}" inputmode="decimal" value="${v || ''}" placeholder="0" oninput="handleSplitPartInput('${i}', this.value)" class="w-20 text-right px-2 py-1 rounded-lg bg-white dark:bg-[#1A1C2C] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold" />
+               <span class="text-xs text-[var(--lilac-ash)] w-4">${D.mode === 'pc' ? '%' : D.mode === 'ex' ? esc(D.cur) : '×'}</span>
+             </div>`;
+        return `
+          <div class="px-3.5 py-2.5 flex items-center justify-between">
+            <span class="text-xs font-medium">${esc(P(i).name)}</span>
+            <div class="flex items-center gap-3">
+              <span id="sv_${i}" class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] font-medium"></span>
+              ${ctrl}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Penny-accurate proportional distribution helpers for Percent (100%) and Exact Amount splits
+    function distributePercentages(memberIds, targetTotalPct) {
+      if (!memberIds.length) return;
+      const base = Math.floor((targetTotalPct / memberIds.length) * 100) / 100;
+      let allocated = 0;
+      memberIds.forEach((id, idx) => {
+        if (idx === memberIds.length - 1) {
+          D.parts[id] = Math.max(0, Math.round((targetTotalPct - allocated) * 100) / 100);
+        } else {
+          D.parts[id] = base;
+          allocated = Math.round((allocated + base) * 100) / 100;
+        }
+      });
+    }
+
+    function distributeExactAmounts(memberIds, targetTotalAmt) {
+      if (!memberIds.length) return;
+      const base = Math.floor((targetTotalAmt / memberIds.length) * 100) / 100;
+      let allocated = 0;
+      memberIds.forEach((id, idx) => {
+        if (idx === memberIds.length - 1) {
+          D.parts[id] = Math.max(0, Math.round((targetTotalAmt - allocated) * 100) / 100);
+        } else {
+          D.parts[id] = base;
+          allocated = Math.round((allocated + base) * 100) / 100;
+        }
+      });
+    }
+
+    // Automatically rebalances remaining participants whenever one member's % or exact amount changes
+    function handleSplitPartInput(editedId, rawVal) {
+      const t = T();
+      let parsed = parseFloat(String(rawVal).replace(',', '.'));
+      if (isNaN(parsed) || parsed < 0) parsed = 0;
+
+      if (D.mode === 'pc') {
+        const clamped = Math.min(100, Math.max(0, Math.round(parsed * 100) / 100));
+        D.parts[editedId] = clamped;
+
+        const othersAll = t.members.filter(m => m !== editedId);
+        const remainingPct = Math.max(0, Math.round((100 - clamped) * 100) / 100);
+
+        if (othersAll.length === 0) {
+          D.parts[editedId] = 100;
+        } else if (remainingPct <= 0) {
+          othersAll.forEach(m => D.parts[m] = 0);
+        } else {
+          const activeOthers = othersAll.filter(m => (D.parts[m] || 0) > 0);
+          const targets = activeOthers.length ? activeOthers : othersAll;
+          const prevOtherSum = targets.reduce((s, m) => s + (D.parts[m] || 0), 0);
+
+          if (prevOtherSum > 0) {
+            let acc = 0;
+            targets.forEach((m, idx) => {
+              if (idx === targets.length - 1) {
+                D.parts[m] = Math.max(0, Math.round((remainingPct - acc) * 100) / 100);
+              } else {
+                const share = Math.round(((D.parts[m] || 0) / prevOtherSum) * remainingPct * 100) / 100;
+                D.parts[m] = share;
+                acc = Math.round((acc + share) * 100) / 100;
+              }
+            });
+          } else {
+            distributePercentages(targets, remainingPct);
+          }
+        }
+
+        t.members.forEach(m => {
+          if (m !== editedId) {
+            const inp = document.getElementById(`sp_inp_${m}`);
+            if (inp) inp.value = D.parts[m] > 0 ? D.parts[m] : '0';
+          }
+        });
+      } else if (D.mode === 'ex') {
+        const totalAmt = parseFloat(String(D.amt).replace(',', '.')) || 0;
+        const val = Math.max(0, Math.round(parsed * 100) / 100);
+        D.parts[editedId] = val;
+
+        if (totalAmt > 0 && val <= totalAmt) {
+          const othersAll = t.members.filter(m => m !== editedId);
+          const remAmt = Math.max(0, Math.round((totalAmt - val) * 100) / 100);
+          if (othersAll.length > 0) {
+            const activeOthers = othersAll.filter(m => (D.parts[m] || 0) > 0);
+            const targets = activeOthers.length ? activeOthers : othersAll;
+            distributeExactAmounts(targets, remAmt);
+            t.members.forEach(m => {
+              if (m !== editedId) {
+                const inp = document.getElementById(`sp_inp_${m}`);
+                if (inp) inp.value = D.parts[m] > 0 ? D.parts[m] : '0';
+              }
+            });
+          }
+        }
+      } else {
+        D.parts[editedId] = parsed;
+      }
+
+      updateSplitUI();
+    }
+
+    function autoBalanceRemaining() {
+      const t = T();
+      const active = t.members.filter(m => (D.parts[m] || 0) > 0);
+      const targets = active.length ? active : [...t.members];
+      if (D.mode === 'pc') {
+        const curSum = targets.reduce((s, m) => s + (D.parts[m] || 0), 0);
+        if (curSum <= 0) {
+          distributePercentages(targets, 100);
+        } else {
+          let acc = 0;
+          targets.forEach((m, idx) => {
+            if (idx === targets.length - 1) {
+              D.parts[m] = Math.max(0, Math.round((100 - acc) * 100) / 100);
+            } else {
+              const scaled = Math.round(((D.parts[m] || 0) / curSum) * 100 * 100) / 100;
+              D.parts[m] = scaled;
+              acc = Math.round((acc + scaled) * 100) / 100;
+            }
+          });
+        }
+        renderExpenseModal();
+        toast('Percentages balanced to 100%');
+      } else if (D.mode === 'ex') {
+        const totalAmt = parseFloat(String(D.amt).replace(',', '.')) || 0;
+        if (totalAmt <= 0) { toast('Enter total amount first'); return; }
+        distributeExactAmounts(targets, totalAmt);
+        renderExpenseModal();
+        toast('Exact amounts balanced');
+      }
+    }
+
+    function resetSplitEvenly() {
+      const t = T();
+      if (D.mode === 'pc') {
+        distributePercentages([...t.members], 100);
+        renderExpenseModal();
+      } else if (D.mode === 'ex') {
+        const totalAmt = parseFloat(String(D.amt).replace(',', '.')) || 0;
+        distributeExactAmounts([...t.members], totalAmt);
+        renderExpenseModal();
+      }
+    }
+
+    function toggleItemMember(idx, mid) {
+      const who = D.items[idx].who;
+      const pos = who.indexOf(mid);
+      pos < 0 ? who.push(mid) : who.splice(pos, 1);
+      renderExpenseModal();
+    }
+
+    function setSplitMode(m) {
+      const t = T();
+      if (m === 'it') {
+        D.mode = 'it';
+        D.items = D.items || [{ n: '', p: 0, who: [...t.members] }];
+        renderExpenseModal();
+        return;
+      }
+      let inc = t.members.filter(i => D.parts[i] > 0);
+      if (!inc.length) inc = [...t.members];
+      const a = parseFloat(String(D.amt).replace(',', '.')) || 0;
+      D.parts = {};
+      t.members.forEach(i => D.parts[i] = 0);
+
+      if (m === 'pc') {
+        distributePercentages(inc, 100);
+      } else if (m === 'ex') {
+        distributeExactAmounts(inc, a);
+      } else {
+        inc.forEach(i => D.parts[i] = 1);
+      }
+      D.mode = m;
+      renderExpenseModal();
+    }
+
+    function updateSplitUI() {
+      const t = T();
+      const a = parseFloat(String(D.amt).replace(',', '.')) || 0;
+      const rt = D.cur === t.cur ? 1 : (parseFloat(String(D.rate).replace(',', '.')) || 0);
+      const sh = shares({ amt: a * rt, mode: D.mode, parts: D.parts, rate: rt, oamt: a, items: D.items });
+
+      t.members.forEach(i => {
+        const el = document.getElementById(`sv_${i}`);
+        if (el) el.textContent = sh[i] ? money(sh[i], t.cur) : '–';
+      });
+
+      const vals = Object.values(D.parts), sum = vals.reduce((s, v) => s + (+v || 0), 0), n = vals.filter(v => v > 0).length;
+      let msg = '', ok = false;
+
+      if (D.mode === 'ex') {
+        const r = Math.round((a - sum) * 100) / 100;
+        ok = Math.abs(r) < 0.02 && n > 0;
+        msg = ok ? 'Adds up ✓' : `${money(Math.abs(r), D.cur)} ${r > 0 ? 'left to assign' : 'over total'}`;
+      } else if (D.mode === 'it') {
+        const its = D.items || [], sm = its.reduce((s, i) => s + (+i.p || 0), 0);
+        ok = its.length > 0 && its.every(i => i.p > 0 && i.who.length > 0) && sm <= a + 0.01;
+        msg = !its.length ? 'Add at least 1 item' : !ok ? 'Check item prices & people' : (a - sm > 0.01 ? `Tax/tip ${money(a - sm, D.cur)} shared proportionally` : 'Items add up ✓');
+      } else if (D.mode === 'pc') {
+        const r = Math.round((100 - sum) * 100) / 100;
+        ok = Math.abs(r) < 0.05 && n > 0;
+        msg = ok ? '100.00% ✓' : `${Math.abs(r).toFixed(2)}% ${r > 0 ? 'left' : 'over'}`;
+      } else {
+        ok = n > 0;
+        msg = n ? `Split among ${n} ${n > 1 ? 'people' : 'person'}` : 'Select at least 1 person';
+      }
+
+      if (D.multi) {
+        const ps = Object.values(D.payers).reduce((s, v) => s + (+v || 0), 0), d = a - ps;
+        if (Math.abs(d) >= 0.02) {
+          ok = false;
+          msg = `Payers: ${money(Math.abs(d), D.cur)} ${d > 0 ? 'unassigned' : 'over total'}`;
+        }
+      }
+      if (!rt) { ok = false; msg = 'Enter exchange rate'; }
+
+      OK = ok;
+      const fxEl = document.getElementById('fxConverted');
+      if (fxEl) fxEl.textContent = rt && a ? `≈ ${money(a * rt, t.cur)}` : '';
+      const stEl = document.getElementById('splitStatusMsg');
+      if (stEl) {
+        stEl.textContent = msg;
+        stEl.className = `text-xs font-semibold mt-2 ${ok ? 'text-[#15803D] dark:text-emerald-400' : 'text-[#BE123C] dark:text-rose-400'}`;
+      }
+    }
+
+    function saveTripDefaultSplit() {
+      if (D.mode === 'ex' || D.mode === 'it') {
+        toast('Choose Equal, Shares, or Percent for default');
+        return;
+      }
+      T().def = { mode: D.mode, parts: { ...D.parts } };
+      save();
+      toast('Default split saved');
+    }
+
+    function duplicateExpense() {
+      const t = T();
+      const orig = t.exp.find(x => x.id === EID);
+      if (!orig) return;
+      t.exp.push({ ...JSON.parse(JSON.stringify(orig)), id: uid(), title: orig.title + ' (Copy)', date: today() });
+      save();
+      closeModal();
+      renderAll();
+      toast('Expense duplicated');
+    }
+
+    function saveExpense() {
+      const t = T();
+      const a = parseFloat(String(D.amt).replace(',', '.'));
+      if (!(a > 0)) { toast('Enter a valid amount'); return; }
+      updateSplitUI();
+      if (!OK) { toast('Fix split totals first'); return; }
+
+      const parts = {};
+      for (const k in D.parts) if (D.parts[k] > 0) parts[k] = D.parts[k];
+      const rt = D.cur === t.cur ? 1 : parseFloat(String(D.rate).replace(',', '.'));
+      if (D.cur !== t.cur) { t.rates = t.rates || {}; t.rates[D.cur] = rt; }
+
+      const expObj = {
+        id: EID || uid(),
+        title: D.title.trim() || 'Expense',
+        amt: Math.round(a * rt * 100) / 100,
+        oamt: Math.round(a * 100) / 100,
+        ocur: D.cur,
+        rate: rt,
+        cat: D.cat,
+        paid: D.multi ? Object.entries(D.payers).sort((x, y) => y[1] - x[1])[0][0] : D.paid,
+        payers: D.multi ? Object.fromEntries(Object.entries(D.payers).filter(x => x[1] > 0)) : undefined,
+        date: D.date,
+        mode: D.mode,
+        parts: D.mode === 'it' ? Object.fromEntries(D.items.flatMap(i => i.who).map(k => [k, 1])) : parts,
+        items: D.mode === 'it' ? D.items : undefined,
+        img: D.img
+      };
+
+      EID ? (t.exp = t.exp.map(x => x.id === EID ? expObj : x)) : t.exp.push(expObj);
+      save();
+      closeModal();
+      renderAll();
+      toast('Expense saved');
+    }
+
+    function deleteExpenseById(id) {
+      T().exp = T().exp.filter(x => x.id !== id);
+      save();
+      closeModal();
+      renderAll();
+      toast('Expense removed');
+    }
+
+    // ==================== SETTLEMENTS, ADVANCES & CARRY-OVER ====================
+    function recordSettlement(idx) {
+      const [fromId, toId, amt] = SL[idx];
+      T().exp.push({
+        id: uid(), title: 'Payment', amt, cat: '✓', paid: fromId, date: today(),
+        mode: 'ex', parts: { [toId]: amt }, pay: true
+      });
+      save();
+      renderAll();
+      toast('Settlement recorded');
+    }
+
+    function confirmRemovePayment(id) {
+      showModal(`
+        <h3 class="text-base font-bold">Remove Entry?</h3>
+        <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mt-1">Carry-over entries will be undone in both linked trips.</p>
+        <div class="flex gap-2 mt-4">
+          <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Keep</button>
+          <button onclick="removePaymentById('${id}')" class="flex-1 py-2.5 rounded-xl bg-[#BE123C] text-white text-xs font-semibold">Remove</button>
+        </div>
+      `);
+    }
+
+    function removePaymentById(id) {
+      const e = T().exp.find(x => x.id === id);
+      if (e && e.lk) S.trips.forEach(t => t.exp = t.exp.filter(x => x.lk !== e.lk));
+      else T().exp = T().exp.filter(x => x.id !== id);
+      save();
+      closeModal();
+      renderAll();
+      toast('Entry removed');
+    }
+
+    function sendPaymentNudge(idx) {
+      const [fromId, toId, amt] = SL[idx];
+      const t = T(), from = P(fromId), to = P(toId);
+      const msg = `Hi ${from.name}, for "${t.name}", please settle ${money(amt, t.cur)} to ${to.name}.${to.upi ? ` UPI: ${to.upi}` : ''}`;
+      copyToClipboard(msg);
+      toast('Payment reminder copied');
+    }
+
+    function openAdvanceModal() {
+      const t = T();
+      if (t.members.length < 2) { toast('Need at least 2 travelers'); return; }
+      showModal(`
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+          <h3 class="text-base font-bold">Add Advance / Fund</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold px-2.5">✕</button>
+        </div>
+        <div class="space-y-3.5 mt-3">
+          <input id="advAmt" inputmode="decimal" placeholder="Amount (${esc(t.cur)})" class="w-full text-center text-2xl font-bold py-2.5 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047]" />
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Given By</label>
+            <select id="advFrom" class="w-full px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold">
+              ${t.members.map(i => `<option value="${i}">${esc(P(i).name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)] mb-1">Held By</label>
+            <select id="advTo" class="w-full px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs font-semibold">
+              ${t.members.map((i, idx) => `<option value="${i}" ${idx === 1 ? 'selected' : ''}>${esc(P(i).name)}</option>`).join('')}
+            </select>
+          </div>
+          <button onclick="saveAdvance()" class="w-full py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Record Advance</button>
+        </div>
+      `);
+    }
+
+    function saveAdvance() {
+      const t = T();
+      const a = Math.round(parseFloat(String(document.getElementById('advAmt').value).replace(',', '.')) * 100) / 100;
+      const from = document.getElementById('advFrom').value;
+      const to = document.getElementById('advTo').value;
+      if (!(a > 0)) { toast('Enter valid amount'); return; }
+      if (from === to) { toast('Giver and holder must be different'); return; }
+      t.exp.push({
+        id: uid(), title: 'Advance', amt: a, cat: '💰', paid: from, date: today(),
+        mode: 'ex', parts: { [to]: a }, pay: true, adv: true
+      });
+      save();
+      closeModal();
+      renderAll();
+      toast('Advance recorded');
+    }
+
+    function openCarryOverModal() {
+      const t = T();
+      CO = [];
+      S.trips.forEach(o => {
+        if (o.id === t.id) return;
+        const tr = settle(o).filter(x => t.members.includes(x[0]) && t.members.includes(x[1]));
+        if (tr.length) CO.push({ o, tr, on: true, rate: '1' });
+      });
+      if (!CO.length) {
+        toast('No unsettled balances from other trips');
+        return;
+      }
+      showModal(`
+        <div class="flex items-center justify-between pb-3 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+          <h3 class="text-base font-bold">Carry Over Balances</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold px-2.5">✕</button>
+        </div>
+        <div class="space-y-3 mt-3">
+          ${CO.map((c, idx) => `
+            <div class="p-3 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047]">
+              <div class="flex justify-between items-center font-semibold text-xs mb-1">
+                <span>${esc(c.o.name)}</span>
+                <input type="checkbox" checked onchange="CO[${idx}].on=this.checked" />
+              </div>
+              ${c.tr.map(x => `<p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">${esc(P(x[0]).name)} owes ${esc(P(x[1]).name)} <b>${money(x[2], c.o.cur)}</b></p>`).join('')}
+              ${c.o.cur !== t.cur ? `<div class="mt-2 text-xs">1 ${esc(c.o.cur)} = <input value="1" oninput="CO[${idx}].rate=this.value" class="w-16 px-2 py-1 rounded border" /> ${esc(t.cur)}</div>` : ''}
+            </div>
+          `).join('')}
+          <button onclick="executeCarryOver()" class="w-full py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Bring In Selected</button>
+        </div>
+      `);
+    }
+
+    function executeCarryOver() {
+      const t = T();
+      let count = 0;
+      CO.forEach(c => {
+        if (!c.on) return;
+        const r = c.o.cur === t.cur ? 1 : (parseFloat(String(c.rate).replace(',', '.')) || 1);
+        c.tr.forEach(x => {
+          const a = Math.round(x[2] * 100) / 100, b = Math.round(a * r * 100) / 100, lk = uid();
+          const d = P(x[0]).name, cr = P(x[1]).name;
+          t.exp.push({ id: uid(), lk, title: `Carried from ${c.o.name}: ${d} owes ${cr}`, amt: b, cat: '↻', paid: x[1], date: today(), mode: 'ex', parts: { [x[0]]: b }, pay: true, carry: true });
+          c.o.exp.push({ id: uid(), lk, title: `Moved to ${t.name}: ${d} pays ${cr}`, amt: a, cat: '↻', paid: x[0], date: today(), mode: 'ex', parts: { [x[1]]: a }, pay: true, carry: true });
+          count++;
+        });
+      });
+      closeModal();
+      if (count) { save(); renderAll(); toast(`${count} balance(s) carried over`); }
+    }
+
+    // ==================== EXPORT & SUMMARY ENGINE (CANVAS PNG, PDF, CSV, TEXT) ====================
+    function buildSummaryText() {
+      const t = T(), n = balances(t), dur = calcTripDuration(t.startDate, t.endDate, t.days);
+      const L = [`${t.name} (${fmtTripRange(t)} · ${dur.days}d)`, `Total: ${money(spent(t), t.cur)} · ${t.members.length} travelers`, '', 'Balances:'];
+      t.members.forEach(i => L.push(`• ${P(i).name}: ${n[i] > 0.01 ? 'gets back ' : n[i] < -0.01 ? 'owes ' : 'settled '}${money(Math.abs(n[i]), t.cur)}`));
+      L.push('', 'Settle Up:');
+      const sl = settle(t);
+      sl.length ? sl.forEach(z => L.push(`• ${P(z[0]).name} → ${P(z[1]).name}: ${money(z[2], t.cur)}`)) : L.push('• All settled');
+      L.push('', 'Expenses:');
+      t.exp.filter(e => !e.pay).forEach(e => L.push(`• ${fmtDate(e.date)} — ${e.title}: ${money(e.amt, t.cur)} (${P(e.paid).name})`));
+      return L.join('\n');
+    }
+
+    function paintSummaryCanvas(c, t, h, PG) {
+      const W = 1080, M = 64;
+      c.width = W;
+      c.height = h || 2200;
+      const x = c.getContext('2d'), F = '-apple-system,Inter,Helvetica,Arial,sans-serif';
+      const n = balances(t), dur = calcTripDuration(t.startDate, t.endDate, t.days);
+      let y = 0;
+
+      const tx = (s, px, xx, yy, col, wt, al) => { x.font = `${wt || 500} ${px}px ${F}`; x.fillStyle = col; x.textAlign = al || 'left'; x.fillText(s, xx, yy); };
+      const rr = (a, b, w, hh, r, col) => { x.fillStyle = col; x.beginPath(); x.roundRect ? x.roundRect(a, b, w, hh, r) : x.rect(a, b, w, hh); x.fill(); };
+
+      x.fillStyle = '#f2e9e4';
+      x.fillRect(0, 0, W, c.height);
+      const hg = x.createLinearGradient(0, 0, W, 360);
+      hg.addColorStop(0, '#22223b');
+      hg.addColorStop(1, '#4a4e69');
+      x.fillStyle = hg;
+      x.fillRect(0, 0, W, 360);
+
+      tx(t.name, 48, M, 96, '#f2e9e4', 700);
+      tx('TOTAL TRIP SPEND', 20, M, 162, '#c9ada7', 600);
+      tx(money(spent(t), t.cur), 88, M, 252, '#FFFFFF', 700);
+      tx(`${t.members.length} travelers · ${t.exp.filter(e => !e.pay).length} expenses · ${fmtTripRange(t)} (${dur.days}d)`, 24, M, 314, '#f2e9e4');
+
+      y = 410;
+      const need = hh => { if (PG) { const b = Math.floor(y / PG); if (Math.floor((y + hh - 1) / PG) > b) y = (b + 1) * PG + 40; } };
+      const head = s => { tx(s.toUpperCase(), 20, M + 4, y + 18, '#4a4e69', 700); y += 42; };
+      const box = hh => rr(M, y, W - 2 * M, hh, 20, '#FFFFFF');
+
+      need(t.members.length * 72 + 70);
+      head('Net Balances');
+      box(t.members.length * 72 + 20);
+      let yy = y + 10;
+      t.members.forEach(i => {
+        const v = n[i] || 0, z = Math.abs(v) < 0.01;
+        tx(P(i).name, 28, M + 28, yy + 46, '#22223b', 600);
+        tx(z ? 'Settled' : (v > 0 ? 'Gets back ' : 'Owes ') + money(Math.abs(v), t.cur), 26, W - M - 28, yy + 46, z ? '#9a8c98' : v > 0 ? '#15803D' : '#BE123C', 600, 'right');
+        yy += 72;
+      });
+      y += t.members.length * 72 + 52;
+
+      const sl = settle(t), sr = sl.length || 1;
+      need(sr * 72 + 70);
+      head('Settlement Plan');
+      box(sr * 72 + 20);
+      yy = y + 10;
+      if (sl.length) {
+        sl.forEach(z => {
+          tx(`${P(z[0]).name}  →  ${P(z[1]).name}`, 28, M + 28, yy + 46, '#22223b', 600);
+          tx(money(z[2], t.cur), 28, W - M - 28, yy + 46, '#4a4e69', 700, 'right');
+          yy += 72;
+        });
+      } else {
+        tx('Everyone is settled up.', 28, M + 28, yy + 46, '#15803D', 600);
+      }
+      y += sr * 72 + 52;
+
+      const exList = [...t.exp].sort((a, b) => b.date.localeCompare(a.date));
+      if (exList.length) {
+        need(150);
+        head('Itemized Expenses');
+        exList.forEach(e => {
+          need(110);
+          box(96);
+          tx(e.title, 26, M + 28, y + 42, '#22223b', 600);
+          tx(money(e.amt, t.cur), 26, W - M - 28, y + 42, e.pay ? '#15803D' : '#22223b', 700, 'right');
+          tx(`Paid by ${P(e.paid).name} · ${fmtDate(e.date)}`, 20, M + 28, y + 76, '#4a4e69', 500);
+          y += 110;
+        });
+      }
+
+      tx('TripSplit Statement', 20, W / 2, y + 24, '#9a8c98', 600, 'center');
+      return y + 70;
+    }
+
+    async function shareOrDownloadBlob(filename, blob) {
+      try {
+        const file = new File([blob], filename, { type: blob.type });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: filename });
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+      triggerDownload(filename, blob);
+    }
+
+    function quickShareImage() {
+      const t = T();
+      const H = paintSummaryCanvas(document.createElement('canvas'), t);
+      const cv = document.createElement('canvas');
+      paintSummaryCanvas(cv, t, H);
+      cv.toBlob(blob => {
+        if (!blob) return;
+        window._summaryBlob = blob;
+        shareOrDownloadBlob(`${t.name.replace(/\W+/g, '-')}-statement.png`, blob);
+      }, 'image/png');
+    }
+
+    function quickSharePDF() {
+      downloadPDF(true);
+    }
+
+    function openShareExportModal() {
+      const t = T();
+      const H = paintSummaryCanvas(document.createElement('canvas'), t);
+      const cv = document.createElement('canvas');
+      paintSummaryCanvas(cv, t, H);
+      cv.toBlob(blob => {
+        window._summaryBlob = blob;
+        showModal(`
+          <div class="flex items-center justify-between pb-3 border-b border-[var(--almond-silk)]/60 dark:border-[#26283B]">
+            <h3 class="text-base font-bold">Export Trip Statement</h3>
+            <button onclick="closeModal()" class="p-1.5 rounded-lg bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold px-2.5">✕</button>
+          </div>
+          <img src="${cv.toDataURL('image/png')}" class="w-full rounded-xl mt-3 border border-[var(--almond-silk)]/80 dark:border-[#2D3047] max-h-72 object-contain bg-[var(--parchment)]" />
+          <div class="grid grid-cols-2 gap-2 mt-4">
+            <button onclick="shareExcel()" class="col-span-2 py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">📊 Export Excel Workbook (.xlsx)</button>
+            <button onclick="downloadPDF(true)" class="py-2.5 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Share / Save PDF</button>
+            <button onclick="downloadSummaryPNG(true)" class="py-2.5 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Share / Save Image</button>
+            <button onclick="downloadCSV()" class="py-2.5 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Export CSV</button>
+            <button onclick="copySummaryText()" class="py-2.5 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Copy Text</button>
+          </div>
+        `);
+      });
+    }
+
+    // ==================== MULTI-SHEET EXCEL (.XLSX) REPORT GENERATOR ====================
+    async function shareExcel() {
+      const t = T();
+      if (!t || !t.exp.length) { toast('Add an expense first'); return; }
+      if (typeof XLSX === 'undefined') {
+        toast('Excel library did not load. Check your connection.');
+        return;
+      }
+
+      const wb = XLSX.utils.book_new();
+      const members = t.members;
+      const memberNames = members.map(i => P(i).name);
+      const expenses = [...t.exp].filter(e => !e.pay).sort((a, b) => a.date.localeCompare(b.date));
+
+      // Sheet 1: Expense Shares (Exact numeric amount per traveler + TOTAL row)
+      const s1Rows = [
+        ['Date', 'Expense', 'Category', 'Paid By', `Total (${t.cur})`, 'Split Mode', ...memberNames.map(n => `${n} (${t.cur})`)]
+      ];
+      const colTotals = Object.fromEntries(members.map(i => [i, 0]));
+      let grandTotal = 0;
+
+      expenses.forEach(e => {
+        const s = shares(e);
+        const paidBy = e.payers
+          ? Object.keys(e.payers).map(k => `${P(k).name} (${(e.payers[k] * (e.rate || 1)).toFixed(2)})`).join(' + ')
+          : P(e.paid).name;
+        grandTotal += e.amt;
+
+        const shareCells = members.map(i => {
+          const val = +(s[i] || 0).toFixed(2);
+          colTotals[i] += val;
+          return val;
+        });
+
+        s1Rows.push([
+          fmtDate(e.date),
+          e.title,
+          e.cat,
+          paidBy,
+          +e.amt.toFixed(2),
+          MODES[e.mode] || e.mode,
+          ...shareCells
+        ]);
+      });
+
+      s1Rows.push([
+        'TOTAL', '', '', '', +grandTotal.toFixed(2), '',
+        ...members.map(i => +colTotals[i].toFixed(2))
+      ]);
+
+      const ws1 = XLSX.utils.aoa_to_sheet(s1Rows);
+      ws1['!cols'] = [{ wch: 12 }, { wch: 26 }, { wch: 12 }, { wch: 18 }, { wch: 13 }, { wch: 11 }, ...members.map(() => ({ wch: 14 }))];
+      XLSX.utils.book_append_sheet(wb, ws1, 'Expense Shares');
+
+      // Sheet 2: Who Shared Matrix (✓ Yes / — No + TOTAL SHARED count row)
+      const s2Rows = [
+        ['Date', 'Expense', `Total (${t.cur})`, 'Shared By', ...memberNames]
+      ];
+
+      expenses.forEach(e => {
+        const s = shares(e);
+        const involvedCount = members.filter(i => (s[i] || 0) > 0.005).length;
+        const flags = members.map(i => ((s[i] || 0) > 0.005 ? '✓ Yes' : '— No'));
+        s2Rows.push([fmtDate(e.date), e.title, +e.amt.toFixed(2), `${involvedCount}/${members.length}`, ...flags]);
+      });
+
+      s2Rows.push([
+        'TOTAL SHARED', '', '', '',
+        ...members.map(i => expenses.filter(e => (shares(e)[i] || 0) > 0.005).length + ' expenses')
+      ]);
+
+      const ws2 = XLSX.utils.aoa_to_sheet(s2Rows);
+      ws2['!cols'] = [{ wch: 12 }, { wch: 26 }, { wch: 13 }, { wch: 11 }, ...members.map(() => ({ wch: 13 }))];
+      XLSX.utils.book_append_sheet(wb, ws2, 'Who Shared Matrix');
+
+      // Sheet 3: Balances & Settle (Standing + Simplified Settlements)
+      const net = balances(t);
+      const paidMap = Object.fromEntries(members.map(i => [i, 0]));
+      t.exp.forEach(e => {
+        if (e.payers) {
+          for (const k in e.payers) paidMap[k] = (paidMap[k] || 0) + e.payers[k] * (e.rate || 1);
+        } else {
+          paidMap[e.paid] = (paidMap[e.paid] || 0) + e.amt;
+        }
+      });
+
+      const s3Rows = [
+        ['Traveler', `Total Paid (${t.cur})`, `Total Share (${t.cur})`, `Net Balance (${t.cur})`, 'Status'],
+        ...members.map(i => {
+          const nb = +(net[i] || 0).toFixed(2);
+          return [
+            P(i).name,
+            +(paidMap[i] || 0).toFixed(2),
+            +colTotals[i].toFixed(2),
+            nb,
+            nb > 0.01 ? 'Gets back' : nb < -0.01 ? 'Owes' : 'Settled'
+          ];
+        }),
+        [],
+        ['SIMPLIFIED SETTLEMENTS', '', '', '', ''],
+        ['From', 'To', `Amount (${t.cur})`, '', '']
+      ];
+
+      const sl = settle(t);
+      if (sl.length) {
+        sl.forEach(z => s3Rows.push([P(z[0]).name, P(z[1]).name, +z[2].toFixed(2), '', '']));
+      } else {
+        s3Rows.push(['All settled up', '', 0, '', '']);
+      }
+
+      const ws3 = XLSX.utils.aoa_to_sheet(s3Rows);
+      ws3['!cols'] = [{ wch: 18 }, { wch: 16 }, { wch: 16 }, { wch: 18 }, { wch: 12 }];
+      XLSX.utils.book_append_sheet(wb, ws3, 'Balances & Settle');
+
+      const filename = `${t.name.replace(/[^\w]+/g, '-')}-report.xlsx`;
+      const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      await shareOrDownloadBlob(filename, blob);
+    }
+
+    function copySummaryText() {
+      copyToClipboard(buildSummaryText());
+      toast('Trip summary copied');
+    }
+
+    function downloadSummaryPNG(preferShare) {
+      if (!window._summaryBlob) { quickShareImage(); return; }
+      const fn = `${T().name.replace(/\W+/g, '-')}-statement.png`;
+      preferShare ? shareOrDownloadBlob(fn, window._summaryBlob) : triggerDownload(fn, window._summaryBlob);
+    }
+
+    function downloadCSV() {
+      const t = T(), q = s => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
+      const rows = [['Date', 'Title', 'Category', 'Paid By', `Total (${t.cur})`, 'Split Mode', ...t.members.map(i => `${P(i).name} Share`)].map(q).join(',')];
+      t.exp.filter(e => !e.pay).forEach(e => {
+        const s = shares(e);
+        rows.push([fmtDate(e.date), e.title, e.cat, P(e.paid).name, e.amt, MODES[e.mode], ...t.members.map(i => (s[i] || 0).toFixed(2))].map(q).join(','));
+      });
+      triggerDownload(`${t.name.replace(/\W+/g, '-')}-expenses.csv`, new Blob([rows.join('\r\n')], { type: 'text/csv' }));
+    }
+
+    function downloadPDF(preferShare) {
+      const t = T(), J = window.jspdf && window.jspdf.jsPDF;
+      if (!J) { toast('PDF library loading...'); return; }
+      const PG = 1527, H = paintSummaryCanvas(document.createElement('canvas'), t, 0, PG);
+      const n = Math.ceil(H / PG), cv = document.createElement('canvas');
+      paintSummaryCanvas(cv, t, n * PG, PG);
+      const pdf = new J({ unit: 'mm', format: 'a4' }), slice = document.createElement('canvas');
+      slice.width = 1080; slice.height = PG;
+      for (let i = 0; i < n; i++) {
+        const ctx = slice.getContext('2d');
+        ctx.clearRect(0, 0, 1080, PG);
+        ctx.drawImage(cv, 0, i * PG, 1080, PG, 0, 0, 1080, PG);
+        if (i) pdf.addPage();
+        pdf.addImage(slice.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
+      }
+      const fn = `${t.name.replace(/\W+/g, '-')}-statement.pdf`;
+      const blob = pdf.output('blob');
+      preferShare ? shareOrDownloadBlob(fn, blob) : triggerDownload(fn, blob);
+    }
+
+    function triggerDownload(filename, blob) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast(`Downloaded ${filename}`);
+    }
+
+    function copyToClipboard(text) {
+      const helper = document.getElementById('clipboardHelper');
+      helper.value = text;
+      helper.select();
+      document.execCommand('copy');
+    }
+
+    // ==================== CATEGORIES, BACKUP & CLOUD SYNC (GITHUB + GOOGLE SHEETS) ====================
+    function addCustomCategory() {
+      const ic = document.getElementById('newCatEmoji').value.trim() || '🏷️';
+      const nm = document.getElementById('newCatName').value.trim();
+      if (!nm) return;
+      S.cats.push([ic, nm]);
+      document.getElementById('newCatEmoji').value = '';
+      document.getElementById('newCatName').value = '';
+      save();
+      renderAll();
+      toast(`Added ${nm}`);
+    }
+
+    function exportJSONBackup() {
+      const json = JSON.stringify(S, null, 2);
+      const name = `TripSplit-backup-${today()}.json`;
+      S.last = Date.now();
+      save();
+      triggerDownload(name, new Blob([json], { type: 'application/json' }));
+      renderSettingsTab();
+    }
+
+    function importJSONBackup(inp) {
+      const f = inp.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const parsed = JSON.parse(r.result);
+          if (!parsed.trips || !parsed.people) throw new Error('Invalid');
+          S = parsed;
+          S.cats = S.cats || DEFAULT_CATS.map(c => [...c]);
+          S.cur = S.cur || (S.trips[0] && S.trips[0].id);
+          save();
+          renderAll();
+          toast('Backup restored');
+        } catch (e) {
+          toast('Invalid backup file');
+        }
+      };
+      r.readAsText(f);
+    }
+
+    function loadDemoTripData() {
+      S = createDemoPayload();
+      save();
+      renderAll();
+      switchTab('trip');
+      toast('Demo trip loaded');
+    }
+
+    function confirmWipeAll(btn) {
+      if (btn.dataset.armed) {
+        S = { theme: S.theme, people: [], trips: [], cur: null, cats: DEFAULT_CATS.map(c => [...c]) };
+        localStorage.removeItem('tripsplit2');
+        S = loadStore();
+        renderAll();
+        toast('Reset complete');
+        return;
+      }
+      btn.dataset.armed = '1';
+      btn.textContent = 'Tap again to confirm';
+      setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'Erase All Data'; }, 3000);
+    }
+
+    const GH = {
+      get t() { try { return JSON.parse(localStorage.getItem('tripsplit_gh') || '{}'); } catch (e) { return {}; } },
+      set(o) { try { localStorage.setItem('tripsplit_gh', JSON.stringify(o)); } catch (e) {} }
+    };
+    const SH = {
+      get t() {
+        let o = {};
+        try { o = JSON.parse(localStorage.getItem('tripsplit_sh') || '{}'); } catch (e) {}
+        return window.SHEET && window.SHEET.url ? { ...o, url: window.SHEET.url, key: window.SHEET.key } : o;
+      },
+      set(o) { try { localStorage.setItem('tripsplit_sh', JSON.stringify(o)); } catch (e) {} }
+    };
+
+    async function ghf(path, opt) {
+      const r = await fetch('https://api.github.com' + path, {
+        ...(opt || {}),
+        headers: { Authorization: 'Bearer ' + GH.t.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }
+      });
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }
+
+    function push(now) {
+      if (!GH.t.id && !SH.t.url) return;
+      clearTimeout(push.t);
+      push.t = setTimeout(async () => {
+        const ts = S.ts || Date.now();
+        const j = JSON.stringify(S, (k, v) => k === 'img' || k === 'cover' ? undefined : v);
+        try {
+          if (GH.t.id) {
+            await ghf('/gists/' + GH.t.id, { method: 'PATCH', body: JSON.stringify({ files: { 'tripsplit.json': { content: j } } }) });
+            GH.set({ ...GH.t, ts });
+          }
+          if (SH.t.url) {
+            await fetch(SH.t.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: SH.t.key, ts, data: JSON.parse(j) }) });
+            SH.set({ ...SH.t, ts });
+          }
+          CS = 'on'; CT = Date.now();
+          if (now) toast('Synced to cloud');
+        } catch (e) {
+          CS = 'err';
+          if (now) toast('Cloud sync failed');
+        }
+        if (state.activeTab === 'settings') renderSettingsTab();
+      }, now ? 0 : 1500);
+    }
+
+    function renderGitHubCard() {
+      const g = GH.t, el = document.getElementById('githubSyncCard');
+      if (!el) return;
+      el.innerHTML = g.id
+        ? `<h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">GitHub Gist Auto-Sync</h3>
+           <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Connected${CT ? ' · Last: ' + new Date(CT).toLocaleTimeString() : ''}</p>
+           <div class="grid grid-cols-2 gap-2">
+             <button onclick="push(true)" class="py-2 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Sync Now</button>
+             <button onclick="GH.set({}); renderSettingsTab();" class="py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-[#BE123C] text-xs font-semibold">Disconnect</button>
+           </div>`
+        : `<h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">GitHub Private Gist Sync</h3>
+           <div class="flex gap-2">
+             <input id="ghTokenInput" type="password" placeholder="ghp_..." class="flex-1 px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+             <button onclick="connectGitHub()" class="px-3.5 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Connect</button>
+           </div>`;
+    }
+
+    async function connectGitHub() {
+      const tk = document.getElementById('ghTokenInput').value.trim();
+      if (!tk) return;
+      GH.set({ token: tk });
+      try {
+        const list = await ghf('/gists?per_page=100');
+        let g = list.find(x => x.files && x.files['tripsplit.json']);
+        if (!g) {
+          g = await ghf('/gists', {
+            method: 'POST',
+            body: JSON.stringify({ description: 'TripSplit sync', public: false, files: { 'tripsplit.json': { content: JSON.stringify(S, (k, v) => k === 'img' || k === 'cover' ? undefined : v) } } })
+          });
+        }
+        GH.set({ token: tk, id: g.id, ts: S.ts || 0 });
+        toast('Connected to GitHub');
+        renderSettingsTab();
+      } catch (e) {
+        GH.set({});
+        toast('Invalid token');
+      }
+    }
+
+function renderSheetCard() {
+      const g = SH.t, el = document.getElementById('sheetSyncCard');
+      if (!el) return;
+      el.innerHTML = g.url
+        ? `<h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Google Sheets Sync</h3>
+           <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Connected to Apps Script Web App. Every change auto-saves locally and syncs to your Sheet.</p>
+           <div class="grid grid-cols-2 gap-2">
+             <button onclick="push(true)" class="py-2 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Push Now</button>
+             <button onclick="pullFromSheet(true)" class="py-2 rounded-xl bg-[var(--parchment)] dark:bg-[#26283B] text-xs font-semibold">Pull Latest</button>
+           </div>
+           <button onclick="copySheetInviteLink()" class="w-full py-2.5 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">
+             Copy 1-Click Magic Invite Link
+           </button>
+           ${window.SHEET && window.SHEET.url ? '' : `<button onclick="SH.set({}); renderSettingsTab();" class="w-full py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-[#BE123C] text-xs font-semibold">Disconnect</button>`}`
+        : `<h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Google Apps Script Sync</h3>
+           <p class="text-xs text-[var(--dusty-grape)] dark:text-[var(--lilac-ash)]">Paste your deployed Web App URL and Sync Key once, or open a friend's 1-click invite link.</p>
+           <input id="shUrlInput" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+           <div class="flex gap-2">
+             <input id="shKeyInput" type="password" placeholder="Sync key" class="flex-1 px-3 py-2 rounded-xl bg-[var(--parchment)]/55 dark:bg-[#12131F] border border-[var(--almond-silk)]/70 dark:border-[#2D3047] text-xs" />
+             <button onclick="connectSheet()" class="px-3.5 py-2 rounded-xl bg-[var(--space-indigo)] dark:bg-[var(--dusty-grape)] text-[var(--parchment)] dark:text-white text-xs font-semibold">Connect</button>
+           </div>`;
+    }
+
+    async function pullFromSheet(notify) {
+      const g = SH.t;
+      if (!g.url || !g.key) return;
+      try {
+        const res = await fetch(g.url + (g.url.includes('?') ? '&' : '?') + 'action=load&key=' + encodeURIComponent(g.key));
+        const j = await res.json();
+        if (j.ok && j.data && Array.isArray(j.data.trips)) {
+          S = j.data;
+          S.cats = S.cats || DEFAULT_CATS.map(c => [...c]);
+          if (!S.cur && S.trips.length) S.cur = S.trips[0].id;
+          try { localStorage.setItem('tripsplit2', JSON.stringify(S)); } catch (e) {}
+          SH.set({ ...g, ts: S.ts || Date.now() });
+          renderAll();
+          if (notify) toast('Loaded latest from Google Sheet');
+        } else if (j.ok && !j.data && notify) {
+          push(true);
+        }
+      } catch (e) {
+        if (notify) toast('Could not pull from Google Sheet');
+      }
+    }
+
+    function copySheetInviteLink() {
+      const g = SH.t;
+      if (!g.url || !g.key) { toast('Connect a Google Sheet first'); return; }
+      const link = `${location.origin}${location.pathname}?sheet=${encodeURIComponent(g.url)}&key=${encodeURIComponent(g.key)}`;
+      copyToClipboard(link);
+      toast('1-click magic invite link copied');
+    }
+
+    function checkMagicInviteLink() {
+      const params = new URLSearchParams(location.search);
+      const url = params.get('sheet');
+      const key = params.get('key');
+      if (url && key) {
+        SH.set({ url, key, ts: 0 });
+        history.replaceState({}, document.title, location.pathname);
+        toast('Connected to shared Google Sheet');
+        pullFromSheet(true);
+      }
+    }
+
+    function connectSheet() {
+      const u = document.getElementById('shUrlInput').value.trim();
+      const k = document.getElementById('shKeyInput').value.trim();
+      if (!u || !k) return;
+      SH.set({ url: u, key: k, ts: S.ts || 0 });
+      push(true);
+      renderSettingsTab();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      applyTheme();
+      checkMagicInviteLink();
+      pullFromSheet(false);
+      renderAll();
+    });
+  </script>
+</body>
+</html>
